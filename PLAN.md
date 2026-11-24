@@ -1,0 +1,67 @@
+# CrawlMind development plan
+
+## Architectural direction
+
+CrawlMind starts as a modular Python application with an API process and reusable scraping package. Later phases add PostgreSQL persistence and independently deployable Celery workers without changing scraper contracts. The frontend arrives only after durable job/execution APIs exist.
+
+```mermaid
+flowchart LR
+  UI[Next.js dashboard\nPhase 6] --> API[FastAPI API]
+  API --> Core[Application services]
+  Core --> HTTP[HTTP scraper]
+  Core --> Browser[Playwright scraper]
+  HTTP & Browser --> Safe[URL safety + robots + limits]
+  Core -. Phase 2 .-> DB[(PostgreSQL)]
+  Core -. Phase 3 .-> Queue[(Valkey/Celery)]
+  Core -. Phase 4 .-> Ollama[Local Ollama]
+```
+
+## Phase 1 — foundation and core scraping engine (active)
+
+Deliverables:
+
+- Python 3.12 project, FastAPI factory, versioned health endpoints, settings, JSON logs, correlation IDs.
+- Common scraper protocol plus HTTP, Playwright, and automatic selection implementations.
+- CSS/XPath/metadata extraction with typed schema validation and explicit missing-field errors.
+- Secure HTTP(S) URL validation, hostname resolution checks, redirect validation, browser request interception, robots checks, response-size/time/retry bounds.
+- Same-domain pagination/crawling, URL normalization, content hashes, domain rate limiting, and deterministic fixtures.
+- Docker development image/Compose configuration, documentation, and automated quality gates.
+
+Acceptance criteria:
+
+1. `/api/v1/health`, `/live`, and `/ready` return documented JSON and a correlation ID.
+2. HTTP fixtures prove CSS, XPath, metadata, pagination, normalization, hashing, retry, timeout, rate-limit, missing-field, and schema behavior.
+3. Security tests reject credentials, invalid schemes, private/reserved targets, unsafe DNS answers, and unsafe redirects; production defaults remain deny-by-default for non-public networks.
+4. Browser tests prove rendered extraction, request policy routing, download denial, and resource cleanup. A missing local browser is reported as an environment blocker, not hidden.
+5. Ruff, mypy, unit/integration tests, and an application smoke test pass from documented commands.
+
+Dependencies: Python 3.12; Chromium is required only for browser-backed execution. Docker can provide the reproducible browser runtime.
+
+## Phase 2 — persistence and job management
+
+Add PostgreSQL/pgvector, SQLAlchemy 2, Alembic, owned scraping-job CRUD/versioning, run history, records, normalization/deduplication, CSV/JSON export, and migration tests.
+
+## Phase 3 — distributed execution and scheduling
+
+Add Celery with Valkey/Redis, retry/dead-letter/idempotency policies, cancellation, Beat schedules, overlap prevention, worker health, and queue metrics.
+
+## Phase 4 — local AI extraction
+
+Add an Ollama provider (Qwen3:4b default), validated structured output, prompt-injection isolation, natural-language schema generation, evidence/confidence checks, and mocked/opt-in local inference tests.
+
+## Phase 5 — selector recovery
+
+Add deterministic-first recovery, optional local-AI candidates, validation, history, confidence/approval policy, version promotion/rollback, and the reproducible two-version fixture benchmark.
+
+## Phase 6 — authentication and dashboard
+
+Add Argon2id sessions/RBAC/ownership and the Next.js/React/Tailwind/shadcn dashboard with real API data and execution updates.
+
+## Phase 7 — workflow automation
+
+Add DAG validation/execution, React Flow builder, supported node lifecycle, branching, change detection, notification adapters, templates, and node-level history.
+
+## Phase 8 — production and portfolio readiness
+
+Add complete Compose topology, GitHub Actions, Prometheus/Grafana, E2E/performance/security validation, deployment/API documentation, and three polished demonstrations.
+

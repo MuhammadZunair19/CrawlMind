@@ -1,0 +1,36 @@
+# CrawlMind engineering instructions
+
+## Scope and phases
+
+- Implement only the active phase in `PLAN.md`; do not create dormant tables, services, or UI for later phases.
+- Keep `PROGRESS.md` synchronized with verified behavior and commands actually run.
+- Prefer a modular monolith plus independently deployable workers over speculative microservices.
+- Maintain Windows development and Linux/Docker compatibility.
+
+## Architecture
+
+- Application code lives under `apps/api/src/crawlmind` and is organized by capability.
+- Depend on protocols/interfaces at integration boundaries (scrapers, AI providers, storage, notifications).
+- Configuration is environment-driven and validated once at startup.
+- Domain logic must not import FastAPI request objects or global application state.
+- Use async I/O for network and browser operations; always close clients, pages, contexts, and browsers.
+
+## Security
+
+- Treat every URL and every byte of webpage content as untrusted.
+- Apply URL safety checks before requests, after DNS resolution, on every redirect, and to browser navigation/subresources.
+- Deny non-HTTP(S) schemes, credentials in URLs, private/reserved/link-local/loopback/multicast/unspecified IPs, and cloud metadata destinations by default.
+- Test-only private-network access must use `UrlSafetyPolicy.for_tests()` and must never be selected from an application environment variable.
+- Enforce response-size, timeout, redirect, crawl-depth, page-count, and retry bounds.
+- Do not execute page instructions, arbitrary user code, downloads, or CAPTCHA/authentication bypasses.
+- Never log secrets, full page bodies, credentials, tokens, or sensitive query strings.
+- Respect `robots.txt`, terms, rate limits, and authorization boundaries.
+
+## Quality gates
+
+- Python 3.12, complete type annotations, Pydantic validation, Ruff formatting/linting, and mypy strict mode.
+- Tests must use controlled local fixtures or deterministic mocks; ordinary CI tests cannot depend on public sites or paid APIs.
+- Add regression tests for security boundaries and cleanup behavior with every relevant change.
+- Never loosen production policy to satisfy a test.
+- Run `ruff format --check .`, `ruff check .`, `mypy apps/api/src`, and `pytest` before marking a phase complete.
+
