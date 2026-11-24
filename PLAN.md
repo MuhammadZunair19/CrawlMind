@@ -16,7 +16,7 @@ flowchart LR
   Core -. Phase 4 .-> Ollama[Local Ollama]
 ```
 
-## Phase 1 — foundation and core scraping engine (active)
+## Phase 1 — foundation and core scraping engine (complete)
 
 Deliverables:
 
@@ -37,9 +37,9 @@ Acceptance criteria:
 
 Dependencies: Python 3.12; Chromium is required only for browser-backed execution. Docker can provide the reproducible browser runtime.
 
-## Phase 2 — persistence and job management
+## Phase 2 — persistence and job management (complete)
 
-Add PostgreSQL/pgvector, SQLAlchemy 2, Alembic, owned scraping-job CRUD/versioning, run history, records, normalization/deduplication, CSV/JSON export, and migration tests.
+Implemented and verified PostgreSQL, async SQLAlchemy 2, Alembic, scraping-job CRUD/archival, immutable versions, bounded manual execution, run history, deterministic normalization, atomic exact deduplication, run observations, CSV/JSON exports, database readiness, and PostgreSQL integration tests.
 
 ## Phase 3 — distributed execution and scheduling
 

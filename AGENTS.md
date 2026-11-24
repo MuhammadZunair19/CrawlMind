@@ -14,6 +14,9 @@
 - Configuration is environment-driven and validated once at startup.
 - Domain logic must not import FastAPI request objects or global application state.
 - Use async I/O for network and browser operations; always close clients, pages, contexts, and browsers.
+- PostgreSQL schema changes must use reviewed Alembic migrations; application startup must never call `create_all`.
+- Keep transactions short. Never hold a database transaction open during scraping or browser work.
+- Immutable job versions and run observations are historical records; never update or delete them to simplify application logic.
 
 ## Security
 
@@ -24,6 +27,7 @@
 - Enforce response-size, timeout, redirect, crawl-depth, page-count, and retry bounds.
 - Do not execute page instructions, arbitrary user code, downloads, or CAPTCHA/authentication bypasses.
 - Never log secrets, full page bodies, credentials, tokens, or sensitive query strings.
+- Never log database URLs, extracted record bodies, or export contents.
 - Respect `robots.txt`, terms, rate limits, and authorization boundaries.
 
 ## Quality gates
@@ -33,4 +37,5 @@
 - Add regression tests for security boundaries and cleanup behavior with every relevant change.
 - Never loosen production policy to satisfy a test.
 - Run `ruff format --check .`, `ruff check .`, `mypy apps/api/src`, and `pytest` before marking a phase complete.
+- PostgreSQL tests may run only against a disposable database whose name ends in `_test`; never substitute SQLite for PostgreSQL behavior.
 

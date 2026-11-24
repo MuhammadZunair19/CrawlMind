@@ -1,24 +1,63 @@
 """FastAPI application factory."""
 
 from collections.abc import Awaitable, Callable
+from contextlib import asynccontextmanager
+from typing import Any
 from uuid import uuid4
 
 from fastapi import FastAPI, Request, Response
 
+from crawlmind.api.errors import install_error_handlers
 from crawlmind.api.health import router as health_router
+from crawlmind.api.jobs import router as jobs_router
+from crawlmind.api.records import router as records_router
+from crawlmind.api.runs import router as runs_router
 from crawlmind.config import Settings, get_settings
+from crawlmind.database import Database
+from crawlmind.jobs.execution import (
+    ManualExecutionService,
+    ScraperContextFactory,
+    production_scraper_context_factory,
+)
 from crawlmind.logging import configure_logging, correlation_id
+from crawlmind.scraping.security import UrlSafetyPolicy
 
 
-def create_app(settings: Settings | None = None) -> FastAPI:
+def create_app(
+    settings: Settings | None = None,
+    *,
+    database: Database | Any | None = None,
+    url_policy: UrlSafetyPolicy | None = None,
+    scraper_context_factory: ScraperContextFactory | None = None,
+) -> FastAPI:
     resolved = settings or get_settings()
     configure_logging(resolved.log_level)
+    db = database or Database(resolved)
+
+    @asynccontextmanager
+    async def lifespan(_app: FastAPI):  # type: ignore[no-untyped-def]
+        yield
+        await db.dispose()
+
     app = FastAPI(
         title="CrawlMind API",
         version="0.1.0",
         description="Security-first self-hosted scraping platform",
+        lifespan=lifespan,
     )
     app.state.settings = resolved
+    app.state.database = db
+    app.state.url_policy = url_policy or UrlSafetyPolicy(allowed_hosts=resolved.allowed_hosts)
+    factory = getattr(db, "session_factory", None)
+    app.state.execution_service = (
+        ManualExecutionService(
+            factory,
+            resolved,
+            scraper_context_factory or production_scraper_context_factory(resolved),
+        )
+        if factory is not None
+        else None
+    )
 
     @app.middleware("http")
     async def add_correlation_id(
@@ -34,6 +73,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             correlation_id.reset(token)
 
     app.include_router(health_router, prefix="/api/v1")
+    app.include_router(jobs_router, prefix="/api/v1")
+    app.include_router(runs_router, prefix="/api/v1")
+    app.include_router(records_router, prefix="/api/v1")
+    install_error_handlers(app)
     return app
 
 

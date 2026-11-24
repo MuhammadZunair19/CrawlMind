@@ -2,7 +2,7 @@
 
 from typing import Literal
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Request, Response, status
 from pydantic import BaseModel
 
 from crawlmind import __version__
@@ -11,7 +11,7 @@ router = APIRouter(tags=["health"])
 
 
 class HealthResponse(BaseModel):
-    status: Literal["ok", "ready", "alive"]
+    status: Literal["ok", "ready", "not_ready", "alive"]
     version: str
 
 
@@ -26,6 +26,8 @@ async def live() -> HealthResponse:
 
 
 @router.get("/health/ready", response_model=HealthResponse)
-async def ready() -> HealthResponse:
-    # Phase 1 has no external mandatory dependencies.
+async def ready(request: Request, response: Response) -> HealthResponse:
+    if not await request.app.state.database.ping():
+        response.status_code = status.HTTP_503_SERVICE_UNAVAILABLE
+        return HealthResponse(status="not_ready", version=__version__)
     return HealthResponse(status="ready", version=__version__)

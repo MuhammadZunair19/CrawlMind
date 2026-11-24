@@ -91,6 +91,7 @@ class CrawlRequest(BaseModel):
     scrape: ScrapeRequest
     max_depth: int = Field(default=1, ge=0, le=10)
     max_pages: int = Field(default=20, ge=1, le=1000)
+    concurrency: int = Field(default=1, ge=1, le=50)
     link_selector: str = Field(default="a[href]", min_length=1, max_length=2000)
     same_domain: bool = True
 

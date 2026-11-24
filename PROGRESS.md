@@ -2,56 +2,86 @@
 
 ## Current phase
 
-Phase 1 — complete and verified on Windows with Python 3.12.2. Work stops here pending explicit approval to begin Phase 2.
+Phase 2 — complete and verified on Windows with Python 3.12.2, PostgreSQL 17.7, and Docker Engine 29.7.2. Work stops here pending explicit approval for Phase 3.
 
-## Completed
+## Phase 2 delivered
 
-- Initialized the empty repository with phase, architecture, security, testing, and contribution guidance.
-- Added the Python 3.12 package, FastAPI application factory, versioned health/liveness/readiness endpoints, OpenAPI, correlation IDs, and JSON application logging.
-- Added typed scraper inputs/results and a common scraper protocol.
-- Implemented HTTPX and Playwright scrapers plus HTTP-first automatic selection.
-- Implemented CSS, XPath, metadata, attribute, multi-value, typed-value, evidence, required-field, and content-hash extraction.
-- Implemented normalized/de-duplicated same-host crawling and pagination with configurable depth and page caps.
-- Implemented public-network URL policy, allowlists, all-answer DNS checks, private/reserved/metadata blocking, redirect checks, browser route/final-URL checks, and a deliberately isolated fixture-only local policy.
-- Implemented robots.txt caching, conservative failure behavior, bounded robots bodies, per-domain request rate limiting, request timeout, manual redirect, streaming response-size, retry/backoff, and browser cleanup controls.
-- Added deterministic HTML fixtures and unit/integration coverage, including a real JavaScript-rendered Chromium test.
-- Added pinned direct dependencies, Docker/Compose development configuration, GitHub Actions, Windows/Docker instructions, architecture diagrams, threat model, and limitations.
+- Pinned SQLAlchemy 2.0.58, asyncpg 0.32.0, and Alembic 1.20.1.
+- Added pooled async engine lifecycle, async session factory, request sessions, bounded readiness checks, transaction handling, and graceful engine disposal.
+- Added the five authorized PostgreSQL tables with JSONB, UTC timestamps, foreign keys, checks, unique constraints, partial conflict index, and query indexes.
+- Added Alembic upgrade/downgrade with immutable job-version and run-transition database triggers. No `create_all` path exists.
+- Added job CRUD, archival deletion, validated resource/security limits, and atomic immutable versions.
+- Added bounded request-scoped manual execution with pre-network run persistence, no transaction during scraping, per-job conflict prevention, process-wide concurrency, timeout/cancellation handling, terminal failures, and stale-run reconciliation.
+- Extended the Phase 1 crawler with bounded concurrent requests while preserving page/depth/domain limits.
+- Added deterministic Unicode/whitespace/null/boolean/numeric/money/date/datetime/URL normalization and stable JSON serialization.
+- Added separate SHA-256 record identity and content hashes, atomic PostgreSQL upserts, exact deduplication, and historical run observations containing data, evidence, source, hash, timestamp, and schema version.
+- Added paginated/filterable/sortable jobs, runs, and records plus bounded CSV/JSON exports with fixed filenames and spreadsheet-formula protection.
+- Added consistent safe API errors, UUID validation, allowlisted sorts, resource 404s, conflict responses, and database-independent liveness.
+- Added PostgreSQL integration tests and CI PostgreSQL service. Tests refuse database names not ending in `_test` and never substitute SQLite.
+- Extended Compose with persistent development PostgreSQL, disposable test PostgreSQL, health/dependency handling, automatic forward migration, loopback API exposure, and no host database port.
+- Updated repository guidance, roadmap, environment template, README, and Phase 2 architecture documentation.
 
-## Decisions
+## Database decisions and deviations
 
-- Modular monolith first; scraper implementations are replaceable through a typed protocol.
-- Public-network-only URL policy is the production default. Local fixture access exists only through `UrlSafetyPolicy.for_tests()` and is not configurable from the environment.
-- Deterministic HTTP is preferred; Playwright is selected only when requested or when extraction/rendering signals justify it.
-- Scrapy is selected and pinned for the product's future high-volume runner, but its worker-backed adapter is deferred until the Phase 3 execution lifecycle exists.
-- No database, queue, AI, workflow, authentication, notification, or frontend implementation was introduced in Phase 1.
+- `scraping_jobs.current_version` is numeric rather than a circular foreign key. The job row and version row update atomically; `(job_id, version_number)` is unique.
+- Job versions are immutable in PostgreSQL. API deletion archives the job and retains all history.
+- `run_record_observations` adds `extraction_evidence` and `schema_version` to the requested minimum so historical run responses remain accurate after later content/schema changes.
+- The current record entity is unique on `(job_id, record_key)` and stores the latest normalized content; observations preserve every run-specific state.
+- Identity falls back to canonical source URL when no reliable identity fields are configured. Configured identity fields must be required and single-valued.
 
-## Validation results
+## Verification results
 
-Run on 2026-11-24 (Asia/Karachi):
+Executed on 2026-11-24 (Asia/Karachi):
 
-| Command | Result |
+| Command/check | Actual result |
 |---|---|
-| `python -m pip install -e ".[dev]"` | Passed; pinned direct dependency set resolved on Python 3.12.2 |
-| `playwright install chromium` | Passed; Chromium 141.0.7390.37 / Playwright build 1194 installed |
-| `ruff format --check .` | Passed; 29 Python files already formatted |
-| `ruff check .` | Passed; no lint findings |
-| `mypy apps/api/src` | Passed; no issues in 18 source files |
-| `pytest` | Passed; 32 tests in 2.68 seconds |
-| Uvicorn `GET /api/v1/health/ready` smoke test | Passed; HTTP 200, `{"status":"ready","version":"0.1.0"}`, correlation ID preserved |
+| Phase 1 baseline: Ruff, mypy, `pytest` | Passed; original 32 tests passed before changes |
+| `python -m pip install -e ".[dev]"` | Passed; Phase 2 dependencies resolved |
+| `ruff format --check .` | Passed; 57 files formatted |
+| `ruff check .` | Passed |
+| `mypy apps/api/src` | Passed; no issues in 36 source files |
+| `pytest` with `CRAWLMIND_TEST_DATABASE_URL` | Passed; 67 tests in 7.31 seconds |
+| `pytest -m postgres -vv` | Passed; 7 PostgreSQL tests in 2.99 seconds |
+| `python -m pip check` | Passed; no broken requirements |
+| `python -m compileall -q apps/api/src` | Passed |
 | `docker compose config --quiet` | Passed |
-| Docker image build/runtime smoke test | Not run: Docker CLI is installed, but the Docker Desktop Linux daemon was not running (`dockerDesktopLinuxEngine` pipe missing) |
+| `alembic upgrade head --sql` | Passed; PostgreSQL upgrade SQL generated |
+| `alembic downgrade 20261124_01:base --sql` | Passed; downgrade SQL generated |
+| Live `alembic upgrade head` | Passed against PostgreSQL 17.7 |
+| `alembic check` | Passed; no new upgrade operations detected |
+| `alembic current` | `20261124_01 (head)` |
+| `docker compose build api` | Passed; `crawlmind-api:latest` built |
+| `docker compose up -d --wait postgres api` | Passed; both services healthy |
+| Live API smoke | Passed after a versioned selector correction; see below |
 
-The first dependency installation attempt inside the restricted network sandbox failed DNS resolution. It was rerun with approved network access and completed successfully. Localhost tests similarly require network-sandbox exemption on this Windows host because the asyncio event loop itself uses loopback sockets.
+## Live API and deduplication demonstration
+
+A containerized API job targeting the safe public example domain was created at version 1. Its assumed `h1` selector did not match, and two failed runs were correctly persisted. The job was patched through the API to immutable version 2 using the document-title metadata selector.
+
+Version 2 results:
+
+- Version count: 2.
+- First run: `succeeded`, `records_inserted=1`.
+- Second run: `succeeded`, `duplicates_skipped=1`.
+- Stored logical records: 1, title `Example Domain`.
+- CSV export: HTTP 200, 450 bytes.
+- JSON export: HTTP 200, 528 bytes.
+
+This verifies failed-run persistence, immutable configuration history, execution, exact deduplication, record retrieval, and both export formats through actual container API requests.
+
+The disposable test/development containers, network, and smoke-test volume created for verification were removed afterward. The smoke data was intentionally disposable and is not recoverable; it contained no pre-existing user data. The built API image remains cached locally.
 
 ## Known limitations
 
-- Phase 1 exposes only health/OpenAPI endpoints; durable scraping jobs and run endpoints require Phase 2 persistence.
-- Application validation reduces DNS-rebinding/SSRF risk but cannot remove the DNS resolution-to-connect race inside third-party network stacks. Production workers still require network-level egress filtering.
-- Browser response size is checked after DOM serialization; network-time body/memory quotas are required before untrusted multi-tenant execution.
-- Docker Compose syntax is verified, but the image and container health check remain unverified on this machine because its daemon is stopped.
-- There is no database, durable execution history, export pipeline, distributed scheduling, local AI, selector recovery, authentication, workflow engine, dashboard, notifications, or Prometheus/Grafana stack yet.
+- The API remains unauthenticated and must stay on loopback or a trusted local network until Phase 6.
+- Manual execution is tied to the API process and cannot survive a process crash. Stale reconciliation records interrupted runs; durable workers belong to Phase 3.
+- A process interruption in the narrow interval after committing a pending run but before returning its ID relies on stale reconciliation.
+- Record identity fallback by source URL cannot separate multiple logical entities extracted from one page; those jobs must define identity fields.
+- Browser body limits are enforced after DOM serialization; container memory/CPU and network egress controls remain necessary for untrusted deployment.
+- Application SSRF validation cannot fully eliminate the DNS resolution-to-connect race in third-party transports; production workers require egress filtering.
+- There is no scheduling, distributed queue, worker coordination, AI, recovery, authentication, frontend, workflow engine, notification system, or Prometheus/Grafana stack yet.
 
-## Phase 2 readiness
+## Phase 3 readiness
 
-Ready. The typed scraper boundary, settings, error types, API factory, fixture policy, and test infrastructure provide stable seams for PostgreSQL/SQLAlchemy models, Alembic migrations, owned job CRUD, run history, record normalization/deduplication, and CSV/JSON exports. Before Phase 2 is considered complete, run the currently blocked Docker image/runtime smoke test with Docker Desktop active and add PostgreSQL migration/integration tests.
+Ready. Job versions, run lifecycle, conflict constraints, normalization, record upserts, provenance, and the scraper context boundary can be reused by Celery workers. Phase 3 should move execution ownership to durable tasks, add Valkey/Redis, retries, cancellation coordination, dead-letter handling, idempotency keys, schedules, overlap policy, and worker/queue health without changing Phase 2 history semantics.
 

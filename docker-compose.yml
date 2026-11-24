@@ -1,6 +1,21 @@
 name: crawlmind
 
 services:
+  postgres:
+    image: postgres:17.7-alpine
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-crawlmind}
+      POSTGRES_USER: ${POSTGRES_USER:-crawlmind}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-crawlmind-local-only}
+    volumes:
+      - crawlmind-postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
   api:
     build:
       context: .
@@ -10,8 +25,12 @@ services:
         required: false
     environment:
       CRAWLMIND_ENV: development
+      CRAWLMIND_DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-crawlmind}:${POSTGRES_PASSWORD:-crawlmind-local-only}@postgres:5432/${POSTGRES_DB:-crawlmind}
     ports:
-      - "8000:8000"
+      - "127.0.0.1:8000:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
     init: true
     security_opt:
       - no-new-privileges:true
@@ -22,4 +41,24 @@ services:
       interval: 10s
       timeout: 3s
       retries: 5
+
+  postgres-test:
+    image: postgres:17.7-alpine
+    profiles: ["test"]
+    environment:
+      POSTGRES_DB: crawlmind_test
+      POSTGRES_USER: crawlmind_test
+      POSTGRES_PASSWORD: crawlmind-test-only
+    ports:
+      - "127.0.0.1:55432:5432"
+    tmpfs:
+      - /var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U crawlmind_test -d crawlmind_test"]
+      interval: 3s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  crawlmind-postgres:
 

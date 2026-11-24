@@ -10,6 +10,8 @@ readme = "README.md"
 requires-python = ">=3.12,<3.13"
 license = { text = "MIT" }
 dependencies = [
+  "alembic==1.20.1",
+  "asyncpg==0.32.0",
   "beautifulsoup4==4.14.2",
   "fastapi==0.121.3",
   "httpx==0.28.1",
@@ -19,6 +21,7 @@ dependencies = [
   "pydantic-settings==2.12.0",
   "python-json-logger==4.0.0",
   "scrapy==2.13.4",
+  "sqlalchemy[asyncio]==2.0.58",
   "uvicorn[standard]==0.38.0",
 ]
 
@@ -62,6 +65,7 @@ testpaths = ["tests"]
 markers = [
   "browser: requires an installed Playwright Chromium browser",
   "integration: exercises multiple infrastructure components",
+  "postgres: requires a disposable PostgreSQL database",
 ]
 
 

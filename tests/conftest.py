@@ -29,6 +29,15 @@ def allow_robots() -> AllowAllRobotsChecker:
 async def api_client() -> AsyncIterator[httpx.AsyncClient]:
     from crawlmind.main import create_app
 
-    transport = httpx.ASGITransport(app=create_app())
+    class ReadyDatabase:
+        session_factory = None
+
+        async def ping(self) -> bool:
+            return True
+
+        async def dispose(self) -> None:
+            return None
+
+    transport = httpx.ASGITransport(app=create_app(database=ReadyDatabase()))
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
         yield client
