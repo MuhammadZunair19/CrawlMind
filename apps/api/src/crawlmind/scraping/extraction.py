@@ -79,11 +79,7 @@ def _css_values(soup: BeautifulSoup, field: ExtractionField) -> list[tuple[str, 
 
 
 def _xpath_values(document: etree._Element, field: ExtractionField) -> list[tuple[str, str]]:
-    try:
-        raw_matches = document.xpath(field.selector)
-    except etree.XPathError as exc:
-        raise ExtractionValidationError(f"invalid XPath selector for {field.name}") from exc
-    matches = [raw_matches] if isinstance(raw_matches, (bool, float, str, bytes)) else raw_matches
+    matches = xpath_matches(document, field.selector, field.name)
     values: list[tuple[str, str]] = []
     for match in matches:
         if isinstance(match, etree._Element):
@@ -98,6 +94,14 @@ def _xpath_values(document: etree._Element, field: ExtractionField) -> list[tupl
         if raw is not None:
             values.append((str(raw), source))
     return values
+
+
+def xpath_matches(document: etree._Element, selector: str, field_name: str) -> list[Any]:
+    try:
+        raw_matches = document.xpath(selector)
+    except etree.XPathError as exc:
+        raise ExtractionValidationError(f"invalid XPath selector for {field_name}") from exc
+    return list(raw_matches) if isinstance(raw_matches, list) else [raw_matches]
 
 
 def extract(

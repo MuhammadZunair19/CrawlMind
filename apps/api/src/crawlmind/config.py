@@ -81,6 +81,9 @@ class Settings(BaseSettings):
     embedding_max_chars: int = Field(default=2000, ge=64, le=8000)
     semantic_dedup_enabled: bool = False
     semantic_similarity_threshold: float = Field(default=0.90, ge=0, le=1)
+    recovery_timeout_seconds: int = Field(default=60, ge=5, le=180)
+    recovery_max_pages: int = Field(default=4, ge=1, le=8)
+    recovery_profile_retention_days: int = Field(default=30, ge=1, le=365)
 
     @field_validator("ollama_base_url")
     @classmethod

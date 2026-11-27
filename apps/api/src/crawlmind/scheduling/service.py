@@ -23,6 +23,7 @@ from crawlmind.database.models import (
 )
 from crawlmind.execution.coordinator import add_execution_event, submission_fingerprint
 from crawlmind.jobs.errors import ResourceConflictError, ResourceNotFoundError
+from crawlmind.recovery.repository import VerificationInProgress, guard_job_verification
 from crawlmind.scheduling.schemas import ScheduleCreate, SchedulePatch, next_cron_time
 
 ACTIVE = (
@@ -196,6 +197,7 @@ async def _create_scheduled_run(
     )
     if job is None or job.archived_at is not None or not job.enabled:
         raise ResourceConflictError("scheduled job is disabled or archived")
+    await guard_job_verification(session, job.id)
     version = await session.scalar(
         select(ScrapingJobVersion).where(
             ScrapingJobVersion.job_id == job.id,
@@ -305,7 +307,7 @@ class ScheduleDispatcher:
                             occurrence_status="coalesced" if late else "created",
                             settings=self._settings,
                         )
-                    except AIError as exc:
+                    except (AIError, VerificationInProgress) as exc:
                         session.add(
                             ScheduleOccurrence(
                                 schedule_id=schedule.id,

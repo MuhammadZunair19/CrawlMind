@@ -77,9 +77,13 @@ class OutboxDispatcher:
             self._publish(event)
             return
         self._celery.send_task(
-            "crawlmind.execute_ai"
-            if event.ai_operation_id is not None
-            else "crawlmind.execute_run",
+            "crawlmind.execute_recovery"
+            if event.recovery_attempt_id is not None
+            else (
+                "crawlmind.execute_ai"
+                if event.ai_operation_id is not None
+                else "crawlmind.execute_run"
+            ),
             kwargs=event.payload,
             task_id=str(event.id),
             queue=queue,
@@ -95,6 +99,11 @@ class OutboxDispatcher:
                 if event is None or event.status != OutboxStatus.PUBLISHING.value:
                     continue
                 queue = "ai" if event.ai_operation_id is not None else "scraping"
+                if (
+                    event.recovery_attempt_id is not None
+                    and event.event_type == "execute_recovery_ai"
+                ):
+                    queue = "ai"
                 if event.run_id is not None:
                     version = await session.scalar(
                         select(ScrapingJobVersion)

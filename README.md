@@ -21,8 +21,9 @@ CrawlMind is a self-hosted, security-first web scraping and workflow automation 
 - Shared fail-closed domain rate limiting plus worker, queue, outbox, and automation monitoring.
 - Optional Ollama schema and selector proposals, evidence-grounded AI and hybrid extraction, and an isolated AI queue.
 - Optional offline Sentence Transformers embeddings, pgvector cosine search, and advisory duplicate suggestions.
+- Opt-in selector recovery with contextual DOM fingerprints, approval, independent verification, and versioned rollback.
 
-Architecture and security decisions are documented in [Phase 1](docs/architecture/phase-1.md), [Phase 2](docs/architecture/phase-2.md), [Phase 3](docs/architecture/phase-3.md), and [Phase 4](docs/architecture/phase-4.md).
+Architecture and security decisions are documented in [Phase 1](docs/architecture/phase-1.md), [Phase 2](docs/architecture/phase-2.md), [Phase 3](docs/architecture/phase-3.md), [Phase 4](docs/architecture/phase-4.md), and [Phase 5](docs/architecture/phase-5.md).
 
 ## Architecture
 
@@ -38,6 +39,8 @@ flowchart LR
   Workers --> Scrapers[HTTPX / Playwright]
   Scrapers --> Safety[URL + robots + resource policy]
   Workers --> Normalize[Normalization + hashes]
+  Workers --> Recovery[Selector recovery]
+  Recovery --> DB
   Jobs & Workers & Normalize --> DB
   DB --> Export[Bounded CSV / JSON]
 ```
@@ -184,6 +187,23 @@ All endpoint paths below are under `/api/v1`.
 | GET | `/records/{id}/similar?fields=title` | Current same-job cosine similarity candidates |
 
 Operation submissions return `202` with an ID and `status_url`. Job configuration uses `extraction_strategy`, `ai_fields`, and `ai_allow_fallback`. Submit AI job versions through `/jobs/{id}/enqueue`. Review proposals and apply them through ordinary job creation or version updates. Keep the API on loopback or a trusted network.
+
+## Selector recovery
+
+Enable recovery for a deterministic job. For repeated records, choose stable identity fields and use `configuration.record_container` to scope field selectors to each record. A successful run records context profiles, and a later eligible extraction failure queues a recovery attempt. The default behavior for an existing job is `disabled`. Select `suggest_only` for review or explicitly opt into `auto_recover` for narrow, well-supported changes.
+
+| Method | Path under `/api/v1` |
+|---|---|
+| GET, PATCH | `/jobs/{job_id}/recovery-policy` |
+| POST | `/runs/{run_id}/recover` |
+| GET | `/recovery-attempts`, `/recovery-attempts/{attempt_id}` |
+| GET | `/recovery-attempts/{attempt_id}/candidates`, `/recovery-attempts/{attempt_id}/events` |
+| POST | `/recovery-attempts/{attempt_id}/approve`, `/recovery-attempts/{attempt_id}/reject` |
+| POST | `/recovery-attempts/{attempt_id}/cancel`, `/recovery-attempts/{attempt_id}/retry` |
+| POST | `/jobs/{job_id}/versions/{version}/restore` |
+| GET | `/recovery/metrics` |
+
+Recovery and approval submissions return HTTP 202 and a persistent status URL. The approval body is `{"candidate_id":"<UUID>"}`. The promoted version is verified by a separate run. Automatic rollback copies the previously profiled configuration into a new version if the promoted version remains current. [Architecture](docs/architecture/phase-5.md) · [Local fixture demo](docs/development/self-healing-demo.md) · [Benchmark](docs/benchmarks/phase-5.md)
 
 ## Testing
 

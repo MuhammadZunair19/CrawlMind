@@ -26,6 +26,7 @@ from crawlmind.database.models import (
     utc_now,
 )
 from crawlmind.jobs.errors import ResourceConflictError, ResourceNotFoundError
+from crawlmind.recovery.repository import guard_job_verification
 
 _KEY_PATTERN = re.compile(r"^[\x21-\x7e]{1,200}$")
 TERMINAL_STATUSES = frozenset(
@@ -125,6 +126,7 @@ class ExecutionCoordinator:
                             "Idempotency-Key was already used for a different submission"
                         )
                     return existing, False
+            await guard_job_verification(session, job.id)
             await admit_job_ai(session, version, self._settings)
             run = ScrapingRun(
                 job_id=job.id,

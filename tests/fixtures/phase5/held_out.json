@@ -1,0 +1,22 @@
+{
+  "reference": "<article class='product'><h2 class='product-name'>Camera X</h2><span class='product-price'>$239</span><p class='availability'>Available</p></article><article class='product'><h2 class='product-name'>Camera Y</h2><span class='product-price'>$329</span><p class='availability'>Unavailable</p></article>",
+  "cases": [
+    {"name":"id_and_tag_mutation", "mutation":"id_and_tag_replacement", "eligible":true, "recoverable":true,
+     "html":"<article class='product'><h2 class='product-name'>Camera X</h2><strong id='current-price-x' itemprop='price'>$249</strong><p class='availability'>Available</p></article><article class='product'><h2 class='product-name'>Camera Y</h2><strong id='current-price-y' itemprop='price'>$319</strong><p class='availability'>Unavailable</p></article>",
+     "expected":[["Camera X","249",true],["Camera Y","319",false]]},
+    {"name":"page_chrome_content", "mutation":"banner_and_changed_values", "eligible":false, "recoverable":false,
+     "html":"<header><h1>Cameras</h1></header><article class='product'><h2 class='product-name'>Camera X Special</h2><span class='product-price'>$249</span><p class='availability'>Unavailable</p></article><article class='product'><h2 class='product-name'>Camera Y</h2><span class='product-price'>$319</span><p class='availability'>Available</p></article><footer>Updated 2026-11-28</footer>",
+     "expected":[["Camera X Special","249",false],["Camera Y","319",true]]},
+    {"name":"removed_product", "mutation":"removed_product", "eligible":false, "recoverable":false,
+     "html":"<article class='product'><h2 class='product-name'>Camera Y</h2><span class='product-price'>$329</span><p class='availability'>Unavailable</p></article>",
+     "expected":[["Camera Y","329",false]]},
+    {"name":"empty_inventory", "mutation":"empty_catalog", "eligible":false, "recoverable":false,
+     "html":"<main><h1>Cameras</h1><p>No products available</p></main>", "expected":[]},
+    {"name":"retired_current_price", "mutation":"original_and_shipping_only", "eligible":false, "recoverable":false,
+     "html":"<article class='product'><h2 class='product-name'>Camera X</h2><span class='shipping-cost'>$15</span><del class='original-price'>$239</del><p class='availability'>Available</p></article>",
+     "expected":[["Camera X",null,true]]},
+    {"name":"relocation", "mutation":"element_relocation_and_labels", "eligible":true, "recoverable":true,
+     "html":"<article class='product'><h2 class='product-name'>Camera X</h2><div><label>Current price</label><output class='sale-value'>$249</output></div><p class='availability'>Available</p></article><article class='product'><h2 class='product-name'>Camera Y</h2><div><label>Current price</label><output class='sale-value'>$319</output></div><p class='availability'>Unavailable</p></article>",
+     "expected":[["Camera X","249",true],["Camera Y","319",false]]}
+  ]
+}

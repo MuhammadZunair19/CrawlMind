@@ -8,6 +8,7 @@ from celery import Task  # type: ignore[import-untyped]
 from crawlmind.config import get_settings
 from crawlmind.database import Database
 from crawlmind.jobs.execution import ManualExecutionService, production_scraper_context_factory
+from crawlmind.recovery.service import RecoveryService
 from crawlmind.tasks.celery_app import celery_app
 from crawlmind.tasks.worker_lifecycle import current_worker_id, touch_worker
 
@@ -23,6 +24,7 @@ async def _execute(run_id: UUID, task_id: str, worker_id: str) -> None:
         await ManualExecutionService(
             sessions, settings, production_scraper_context_factory(settings)
         ).execute_distributed(run_id, task_id=task_id, worker_id=worker_id)
+        await RecoveryService(sessions, settings).finish_verification(run_id)
     finally:
         await database.dispose()
 

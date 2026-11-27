@@ -32,6 +32,8 @@
 - Use local Ollama and operator-installed offline embedding weights for Phase 4. Keep AI disabled by default. Keep provider origins separate from scraper destinations and cloud tracing disabled.
 - Treat model output as untrusted proposals. Verify selectors and evidence using bounded deterministic code. Store minimal operation data and keep inference outside database transactions.
 - Persist AI results only under a current lease and generation fence. Keep semantic suggestions advisory and exact hashes authoritative.
+- Classify access barriers and missing values separately from structural changes. Reuse the protected scraper for recovery and reject candidates without contextual field identity.
+- Recovery is opt-in. Keep approval and promotion fenced, append immutable versions, and verify before declaring success. Roll back only while the promoted version is current.
 
 ## Quality gates
 
@@ -42,4 +44,5 @@
 - Run `ruff format --check .`, `ruff check .`, `mypy apps/api/src`, and `pytest` before marking a phase complete.
 - PostgreSQL tests may run only against a disposable database whose name ends in `_test`; never substitute SQLite for PostgreSQL behavior.
 - Phase 4 integration tests require pgvector on PostgreSQL 17. Real-model tests require explicit opt-in and existing local weights. Report model-free, mocked, and real-model results separately.
+- Keep development and held-out recovery fixtures separate. Label abstentions and unavailable or failed live inference separately from verified recovery.
 

@@ -2,7 +2,52 @@
 
 ## Current phase
 
-Phase 4 is implemented. The mandatory suite, pgvector, deterministic benchmark, and model-free distribution paths passed on Windows and Linux containers. Full model verification is pending local Qwen and MiniLM weights. The implementation scope ends at Phase 4.
+Phase 5 selector recovery is implemented. Live Phase 4 Ollama generation passed with the installed `qwen3:4b` model. Live MiniLM verification remains pending the local weights and optional dependencies. Phase 5 exercised real advisory inference, and all three returned suggestions failed independent validation. The implementation scope ends at Phase 5.
+
+## Phase 5 delivered
+
+- Version-scoped profiles and failure diagnostics distinguish selector drift from normal value changes, explicit missing data, and blocked or failed requests. PostgreSQL stores bounded structural evidence and separate content hashes.
+- Deterministic recovery validates selector syntax, typed cardinality, contextual field roles, stable identities, and repeated record boundaries. An optional Ollama pass runs on the existing AI queue and uses the same independent validation.
+- Recovery starts disabled. Review mode needs manual approval. Explicit automatic mode requires strong evidence across two historically profiled pages and restricts promotion to one non-identity field. Promotion appends a validated candidate as a new immutable version and queues a separate verification run. If that run fails, rollback can append a copy of the prior version while the promoted version is still current.
+- Revision `20261128_04` adds `selector_profiles`, `recovery_attempts`, `recovery_candidates`, `recovery_events`, and recovery targets and provenance alongside existing tables. Existing job, run, and observation history are preserved.
+- PostgreSQL owns attempt generation, lease, retry state, and audit history. The existing transactional outbox and Celery queues handle retry, delivery, cancellation, and verification. The API exposes policy, status, candidates, events, approval, rejection, cancellation, retry, restore, and metrics.
+- Local fixtures exercise class renames, scoped multi-record recovery, semantic look-alikes, ambiguity, missing data, dynamic content, worker interruption, and prompt injection. CI runs the model-free benchmark alongside the existing PostgreSQL and Valkey tests.
+
+See the [architecture and limits](docs/architecture/phase-5.md), [API inventory](README.md#selector-recovery), [Windows and Docker demonstrations](docs/development/self-healing-demo.md), and [fixture benchmark](docs/benchmarks/phase-5.md).
+
+## Phase 5 verification
+
+Executed on 2026-11-28 (Asia/Karachi) with Python 3.12, local Playwright Chromium, and disposable PostgreSQL 17.7 with pgvector and Valkey 9.2.
+
+| Command or exercise | Measured result |
+|---|---|
+| Pre-change `pytest -q` | 109 passed, 2 model opt-ins skipped in 51.19 s |
+| Final `pytest -q` with PostgreSQL and Valkey | 145 passed, 3 model opt-ins skipped in 94.02 s |
+| `pytest -q tests/postgres/test_phase5_postgres.py` | 9 passed in 85.97 s, including typed metrics and the timeout regression |
+| `pytest -m ollama -q` with installed Qwen | 2 passed in 29.60 s |
+| `ruff format --check .`, `ruff check .`, `mypy apps/api/src` | Passed on 116 formatted files and 83 source files |
+| `python -m pip check`, `python -m compileall -q apps/api/src`, `git diff --check` | Passed |
+| `alembic upgrade head --sql`, `alembic downgrade 20261128_04:20261125_03 --sql` | Generated successfully |
+| Live `alembic upgrade head`, `downgrade 20261125_03`, `upgrade head`, `current`, `check` | Passed. Head `20261128_04`, no schema drift. |
+| `docker compose config --quiet` | Default, `ai-host`, and `ai` profiles passed |
+| `docker compose -p crawlmind-phase5-smoke up -d --build --wait` | Migration exited 0. All required services healthy. Readiness returned `ready`, typed recovery metrics were served, and local AI was `disabled`. |
+| Development and held-out fixture evaluations | Correct deterministic recovery on 5/5 and 2/2 labelled recoverable cases. The development ambiguity was correctly held for review. |
+| Live Ollama advice on held-out cases | Two calls, 6.22 s mean wall time, two suggestions, zero independently validated. Deterministic recovery matched both cases. |
+| Live Ollama advice on the ambiguous development case | One call in 16.48 s. The suggestion failed validation and the case stayed unresolved. |
+
+The manual demonstration recovered both catalog records after class and container changes, created version 2, and preserved the original failed run. The automatic demonstration used two profiled pages. Its verification failure variant created version 3 from the prior configuration. Dispatch through real Celery and Valkey, duplicate task receipt, stale approval rejection, and requeue after terminating a leased process were exercised against PostgreSQL. A model outage and a stalled model both preserved ambiguous deterministic candidates for review.
+
+Early integration runs caught a PostgreSQL JSON aggregation error in metrics and an incomplete worker heartbeat fixture. Both were corrected before the passing regression run.
+
+Verification cleanup removed the `crawlmind-phase5-smoke` project and its two disposable volumes, and removed the two tmpfs-backed test containers. Existing user volumes and unrelated services were preserved.
+
+The typed API and version/audit links can support the Phase 6 dashboard. Shared deployments still require authentication and ownership controls. Recovery currently supports deterministic job versions, and its automatic gate excludes container and multi-field repairs.
+
+## Phase 4 live model follow-up
+
+On 2026-11-28 (Asia/Karachi), Ollama 0.23.2 served the installed `qwen3:4b` snapshot. Two opt-in tests passed, covering structured schema generation, executed selector proposals, evidence-grounded extraction, and rejection of unsupported values. The six-case live evaluation measured field F1 of 96.77% for deterministic, 66.67% for AI-only, and 100% for hybrid extraction. Hybrid mean case wall time was 5,360.55 ms. The real-model run left all negative cases empty.
+
+MiniLM weights and optional Python dependencies were unavailable. The existing database tests use supplied vectors. Model-generated dimensions, persistence, and semantic similarity remain pending. No model weights were downloaded. See the [measured evaluation](docs/benchmarks/phase-4.md) and [pinned MiniLM installation and test commands](docs/development/local-ai-setup.md).
 
 ## Phase 4 delivered
 
@@ -32,9 +77,7 @@ Executed on 2026-11-25 (Asia/Karachi).
 | PostgreSQL, Celery, and Valkey integration | API-to-outbox-to-worker delivery, worker-loss recovery and stale-result rejection, cancellation, vector dimensions, concurrent vector upserts and stale exclusion passed |
 | Fixture benchmark | 6 cases, 7 records, deterministic field precision 1.0000, recall 0.9375, F1 0.9677, mean per case 239.201 ms |
 
-The installed Ollama 0.23.2 daemon reported an empty model list. No MiniLM snapshot was present in the inspected cache. The schema, selector, hybrid, and injection demonstrations use scripted model responses. Similarity persistence uses supplied test vectors. Actual generation, embedding latency, and model quality require the opt-in runs. The private `ai` profile passed Compose configuration validation. See the [benchmark and demonstrations](docs/benchmarks/phase-4.md), [architecture and threat model](docs/architecture/phase-4.md), and [Windows and Docker setup](docs/development/local-ai-setup.md).
-
-Phase 5 can build on read-only selector proposals and validated evidence. Verify live local inference with the chosen model before relying on its proposals operationally.
+During the original Phase 4 verification, Ollama 0.23.2 reported an empty model list, and no MiniLM snapshot was present. The original schema, selector, hybrid, and injection demonstrations used scripted model responses. Similarity persistence used supplied test vectors. The private `ai` profile passed Compose configuration validation. See the [benchmark and demonstrations](docs/benchmarks/phase-4.md), [architecture and threat model](docs/architecture/phase-4.md), and [Windows and Docker setup](docs/development/local-ai-setup.md).
 
 Verification cleanup removed the isolated smoke project's PostgreSQL and Valkey volumes and the two tmpfs-backed test containers. Those disposable results are no longer recoverable. Existing user volumes and unrelated services were preserved.
 

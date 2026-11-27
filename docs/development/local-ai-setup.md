@@ -43,6 +43,23 @@ CRAWLMIND_SEMANTIC_DEDUP_ENABLED=true
 
 Use the local absolute directory for native Python. An operator-installed GPU PyTorch build can use a device such as `cuda:0`. After content or model revision changes, queue a fresh embedding. `similar` compares only current vectors in the same job with the same model revision and comparison fields.
 
+The following PowerShell commands explicitly install MiniLM and run its offline test. The pinned snapshot download selects the safetensors weights and required configuration files. [Hugging Face CLI](https://huggingface.co/docs/huggingface_hub/guides/cli) · [MiniLM snapshot](https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2/tree/1110a243fdf4706b3f48f1d95db1a4f5529b4d41)
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install -e ".[dev,embeddings]"
+$revision = "1110a243fdf4706b3f48f1d95db1a4f5529b4d41"
+$snapshot = Join-Path $env:LOCALAPPDATA "CrawlMind\models\all-MiniLM-L6-v2"
+.\.venv\Scripts\hf.exe download sentence-transformers/all-MiniLM-L6-v2 `
+  model.safetensors config.json config_sentence_transformers.json modules.json `
+  sentence_bert_config.json 1_Pooling/config.json tokenizer.json tokenizer_config.json `
+  special_tokens_map.json vocab.txt --revision $revision --local-dir $snapshot
+$env:CRAWLMIND_EMBEDDING_MODEL_DIRECTORY = $snapshot
+$env:CRAWLMIND_EMBEDDING_MODEL_VERSION = $revision
+$env:CRAWLMIND_EMBEDDINGS_ENABLED = "true"
+$env:CRAWLMIND_TEST_REAL_EMBEDDINGS = "1"
+.\.venv\Scripts\python.exe -m pytest -m embeddings
+```
+
 ## API examples
 
 ```powershell

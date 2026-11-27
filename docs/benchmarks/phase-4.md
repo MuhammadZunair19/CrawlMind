@@ -20,6 +20,25 @@ Windows 11, Python 3.12.2, Intel Core i5-12450H and approximately 16 GiB RAM. Th
 
 The deterministic branch missed the book's optional availability value in an unlabeled paragraph. It correctly left the missing required price empty and marked that record invalid. Wall time includes request preparation, client and graph setup, and DOM work. The dataset is small and performance varies by host workload.
 
+## Live Ollama rerun on 2026-11-28
+
+`python -m crawlmind.ai.evaluation --local-ai` ran against Ollama `0.23.2` and installed `qwen3:4b` digest `359d7dd4bcdab3d86b87d73ac27966f4dbb9f5efdfcc75d34a8764a09474fae7`. It used the same seven records, 8192-token context, 2048-token output budget, temperature 0, two-call limit, and a 300-second application timeout. The Windows host was the same i5-12450H machine. The CPU/GPU allocation was not captured during the Phase 4 run.
+
+| Measure | Deterministic | AI-only | Hybrid |
+|---|---:|---:|---:|
+| Field precision | 100% | 100% | 100% |
+| Field recall | 93.75% | 50.00% | 100% |
+| F1 | 96.77% | 66.67% | 100% |
+| Exact record match | 85.71% | 42.86% | 100% |
+| Required-field completeness | 93.75% | 43.75% | 93.75% |
+| Schema-valid record rate | 85.71% | 28.57% | 85.71% |
+| Negative fields left empty | 100% | 100% | 100% |
+| Grounding acceptance | — | 11/21 | 1/7 |
+| Mean wall time per case | 458.0 ms | 13,748.681 ms | 5,360.554 ms |
+| Mean measured inference time on cases with a call | — | 13,256.667 ms | 7,342.750 ms |
+
+The AI-only product catalog hit `ai_call_limit`. Hybrid matched the labelled outputs including the null required price, whose record was correctly marked invalid. Model-free pgvector tests still use supplied vectors. Real semantic search, embedding quality, and embedding latency remain unverified because the local MiniLM snapshot and Python embedding dependencies were absent.
+
 ## Controlled demonstrations
 
 Provider responses in these demonstrations are scripted test inputs. They exercise the actual validators and workflow. Use `pytest tests/unit/test_phase4_ai.py` to reproduce them.

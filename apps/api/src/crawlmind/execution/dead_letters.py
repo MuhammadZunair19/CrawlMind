@@ -19,6 +19,7 @@ from crawlmind.database.models import (
 )
 from crawlmind.execution.coordinator import add_execution_event, submission_fingerprint
 from crawlmind.jobs.errors import ResourceConflictError, ResourceNotFoundError
+from crawlmind.recovery.repository import guard_job_verification
 from crawlmind.scraping.security import UrlSafetyPolicy
 
 
@@ -72,12 +73,13 @@ class DeadLetterService:
         original = await self._session.get(ScrapingRun, item.run_id)
         if original is None:
             raise ResourceConflictError("original failed run is missing")
-        job = await self._session.get(ScrapingJob, original.job_id)
+        job = await self._session.get(ScrapingJob, original.job_id, with_for_update=True)
         version = await self._session.get(ScrapingJobVersion, original.job_version_id)
         if job is None or version is None:
             raise ResourceConflictError("original job configuration is missing")
         if job.archived_at is not None or not job.enabled:
             raise ResourceConflictError("scraping job is disabled or archived")
+        await guard_job_verification(self._session, job.id)
         await self._policy.validate(str(version.configuration["target_url"]))
         await admit_job_ai(self._session, version, self._settings)
         run = ScrapingRun(

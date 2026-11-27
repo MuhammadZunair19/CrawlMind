@@ -43,7 +43,9 @@ async def pg_sessions(
     async with engine.begin() as connection:
         await connection.execute(
             text(
-                "TRUNCATE ai_operations, record_embeddings, worker_heartbeats, "
+                "TRUNCATE recovery_events, recovery_candidates, recovery_attempts, "
+                "selector_profiles, "
+                "ai_operations, record_embeddings, worker_heartbeats, "
                 "dead_letter_tasks, schedule_occurrences, "
                 "schedules, task_outbox, execution_attempts, run_record_observations, "
                 "extracted_records, scraping_runs, scraping_job_versions, scraping_jobs CASCADE"

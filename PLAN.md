@@ -14,6 +14,10 @@ flowchart LR
   Core -. Phase 2 .-> DB[(PostgreSQL)]
   Core -. Phase 3 .-> Queue[(Valkey/Celery)]
   Core -. Phase 4 .-> Ollama[Local Ollama]
+  Core --> Recovery[Phase 5 selector recovery]
+  Recovery --> DB
+  Recovery --> Queue
+  Recovery -. Optional advice .-> Ollama
 ```
 
 ## Phase 1 — foundation and core scraping engine (complete)
@@ -45,13 +49,13 @@ Implemented and verified PostgreSQL, async SQLAlchemy 2, Alembic, scraping-job C
 
 Implemented and verified Celery 5.7 with Valkey 9.2, a transactional outbox, asynchronous/idempotent submission, PostgreSQL leases and fencing, persistent retries and dead letters, cooperative cancellation, database-driven Beat schedules, overlap/misfire policies, shared rate limiting, worker/queue monitoring, failure recovery, and the complete Compose topology.
 
-## Phase 4 — local AI extraction (implemented, live model verification pending)
+## Phase 4 — local AI extraction (implemented, local embeddings pending)
 
-Implemented optional Ollama schema and selector proposals, evidence-grounded AI and hybrid extraction, bounded LangGraph execution, durable AI operations, offline Sentence Transformers embeddings, and advisory pgvector similarity. Mandatory tests run without model downloads. Live Qwen and MiniLM verification requires installed local weights.
+Implemented optional Ollama schema and selector proposals, evidence-grounded AI and hybrid extraction, bounded LangGraph execution, durable AI operations, offline Sentence Transformers embeddings, and advisory pgvector similarity. Live Qwen generation passed. Actual MiniLM inference, vector persistence from the model, and similarity search require the offline weights and optional dependencies. See the [local AI setup](docs/development/local-ai-setup.md).
 
-## Phase 5 — selector recovery
+## Phase 5 — selector recovery (implemented)
 
-Add deterministic-first recovery, optional local-AI candidates, validation, history, confidence/approval policy, version promotion/rollback, and the reproducible two-version fixture benchmark.
+Added structural failure classification, historical DOM profiles, bounded deterministic recovery, optional local Ollama advice, scoped multi-record validation, auditable approval, and immutable promotion, verification, and rollback. Recovery remains disabled on existing jobs until enabled, and automatic promotion requires explicit opt-in. Live advisory inference returned three candidates across three cases. Deterministic validation rejected each, so the benchmark observed no live AI-assisted recovery. See the [architecture](docs/architecture/phase-5.md), [benchmark](docs/benchmarks/phase-5.md), and [demonstrations](docs/development/self-healing-demo.md).
 
 ## Phase 6 — authentication and dashboard
 

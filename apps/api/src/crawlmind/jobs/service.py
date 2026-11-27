@@ -17,7 +17,10 @@ from crawlmind.jobs.errors import (
 )
 from crawlmind.jobs.schemas import JobCreate, JobExecutionConfiguration, JobPatch
 from crawlmind.records.normalization import content_fingerprint
-from crawlmind.scraping.models import ExtractionSchema
+from crawlmind.recovery.dom import candidate_safe
+from crawlmind.recovery.repository import append_version, guard_job_verification
+from crawlmind.recovery.schemas import CandidateField
+from crawlmind.scraping.models import ExtractionSchema, SelectorKind
 from crawlmind.scraping.security import UrlSafetyPolicy
 
 
@@ -27,6 +30,8 @@ def version_payload(
     extraction_schema: ExtractionSchema,
 ) -> tuple[dict[str, Any], dict[str, Any], str]:
     config_data = configuration.model_dump(mode="json")
+    if configuration.record_container is None:
+        config_data.pop("record_container")
     if configuration.extraction_strategy == "deterministic":
         for key in ("extraction_strategy", "ai_fields", "ai_allow_fallback"):
             config_data.pop(key)
@@ -44,6 +49,19 @@ class JobService:
 
     async def _validate_configuration(self, payload: JobCreate) -> None:
         config = payload.configuration
+        if config.record_container is not None and (
+            config.extraction_strategy != "deterministic"
+            or not config.identity_fields
+            or not candidate_safe(
+                CandidateField(
+                    field="record", selector=config.record_container, kind=SelectorKind.CSS
+                )
+            )
+        ):
+            raise JobConfigurationError(
+                "record containers require deterministic extraction, "
+                "stable identity fields and safe CSS"
+            )
         if config.extraction_strategy != "deterministic" and not self._settings.ai_enabled:
             raise JobConfigurationError("local AI is disabled")
         if config.pagination.max_pages > self._settings.max_job_pages:
@@ -247,3 +265,47 @@ class JobService:
         if version is None:
             raise ResourceNotFoundError("scraping job version was not found")
         return version
+
+    async def restore_version(
+        self, job_id: UUID, number: int, expected_current: int | None
+    ) -> ScrapingJobVersion:
+        job = await self.get(job_id, include_archived=False)
+        source = await self.version(job_id, number)
+        original_current = expected_current if expected_current is not None else job.current_version
+        snapshot, schema = dict(source.configuration), dict(source.extraction_schema)
+        source_id = source.id
+        payload = JobCreate(
+            name=job.name,
+            target_url=str(snapshot["target_url"]),
+            configuration=JobExecutionConfiguration.model_validate(
+                {k: v for k, v in snapshot.items() if k != "target_url"}
+            ),
+            extraction_schema=ExtractionSchema.model_validate(schema),
+        )
+        await self._session.rollback()
+        await self._validate_configuration(payload)
+        locked = await self._session.get(ScrapingJob, job_id, with_for_update=True)
+        if (
+            locked is None
+            or locked.archived_at is not None
+            or locked.current_version != original_current
+        ):
+            raise ResourceConflictError("job configuration changed before restore")
+        await guard_job_verification(self._session, job_id)
+        current = await self.current_version(locked)
+        if current.configuration == snapshot and current.extraction_schema == schema:
+            return current
+        restored = append_version(
+            self._session,
+            locked,
+            snapshot,
+            schema,
+            {
+                "kind": "manual_restore",
+                "source_version_id": str(source_id),
+                "replaced_version_id": str(current.id),
+            },
+        )
+        await self._session.commit()
+        await self._session.refresh(restored)
+        return restored

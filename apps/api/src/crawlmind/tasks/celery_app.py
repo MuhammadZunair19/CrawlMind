@@ -18,6 +18,7 @@ celery_app = Celery(
         "crawlmind.tasks.execution_tasks",
         "crawlmind.tasks.ai_tasks",
         "crawlmind.tasks.maintenance_tasks",
+        "crawlmind.tasks.recovery_tasks",
     ],
 )
 celery_app.conf.update(
@@ -39,6 +40,7 @@ celery_app.conf.update(
     },
     task_routes={
         "crawlmind.execute_run": {"queue": "scraping"},
+        "crawlmind.execute_recovery": {"queue": "scraping"},
         "crawlmind.execute_ai": {"queue": "ai"},
         "crawlmind.*maintenance*": {"queue": "maintenance"},
         "crawlmind.dispatch_schedules": {"queue": "maintenance"},

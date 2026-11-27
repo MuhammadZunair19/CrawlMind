@@ -42,10 +42,17 @@ from crawlmind.jobs.schemas import JobExecutionConfiguration
 from crawlmind.jobs.status import validate_transition
 from crawlmind.records.normalization import normalize_record
 from crawlmind.records.service import upsert_record
+from crawlmind.recovery.inspection import (
+    ExtractionInspectionFailure,
+    Inspection,
+    prepare_inspection,
+)
+from crawlmind.recovery.repository import guard_job_verification
 from crawlmind.scraping.auto import AutomaticScraper
 from crawlmind.scraping.base import Scraper
 from crawlmind.scraping.browser import BrowserScraper
 from crawlmind.scraping.crawler import Crawler
+from crawlmind.scraping.errors import UnsafeUrlError
 from crawlmind.scraping.http import HttpScraper
 from crawlmind.scraping.models import CrawlRequest, ExtractionSchema, ScrapeRequest
 from crawlmind.scraping.rate_limit import DomainRateLimiter, RateLimiter, ValkeyDomainRateLimiter
@@ -67,6 +74,16 @@ def production_scraper_context_factory(
         configuration: JobExecutionConfiguration,
     ) -> AsyncIterator[Scraper]:
         configured_hosts = frozenset(configuration.destination_allowlist)
+        if configured_hosts and settings.allowed_hosts:
+            overlap = {
+                left if left.endswith(f".{right}") else right
+                for left in configured_hosts
+                for right in settings.allowed_hosts
+                if left == right or left.endswith(f".{right}") or right.endswith(f".{left}")
+            }
+            if not overlap:
+                raise UnsafeUrlError("job destination is outside the current global allowlist")
+            configured_hosts = frozenset(overlap)
         policy = UrlSafetyPolicy(allowed_hosts=configured_hosts or settings.allowed_hosts)
         client = httpx.AsyncClient(follow_redirects=False, trust_env=False)
         valkey: Redis | None = None
@@ -98,6 +115,33 @@ def production_scraper_context_factory(
     return context
 
 
+def build_crawl_request(
+    settings: Settings,
+    config: JobExecutionConfiguration,
+    url: str,
+    extraction: ExtractionSchema | None,
+) -> CrawlRequest:
+    return CrawlRequest(
+        scrape=ScrapeRequest(
+            url=url,
+            extraction=extraction,
+            render_mode=config.render_mode,
+            timeout_seconds=min(config.request_timeout_seconds, settings.default_timeout_seconds),
+            max_response_bytes=settings.max_response_bytes,
+            max_retries=config.retry_limit,
+            requests_per_second=min(
+                config.requests_per_second, settings.default_requests_per_second
+            ),
+            respect_robots_txt=True,
+        ),
+        max_depth=config.pagination.crawl_depth,
+        max_pages=config.pagination.max_pages,
+        concurrency=config.concurrency_limit,
+        link_selector=config.pagination.link_selector,
+        same_domain=config.pagination.same_domain,
+    )
+
+
 class ManualExecutionService:
     def __init__(
         self,
@@ -114,7 +158,7 @@ class ManualExecutionService:
     async def _load_job_version(
         self, session: AsyncSession, job_id: UUID
     ) -> tuple[ScrapingJob, ScrapingJobVersion]:
-        job = await session.get(ScrapingJob, job_id)
+        job = await session.get(ScrapingJob, job_id, with_for_update=True)
         if job is None:
             raise ResourceNotFoundError("scraping job was not found")
         if job.archived_at is not None or not job.enabled:
@@ -132,6 +176,7 @@ class ManualExecutionService:
     async def _create_run(self, job_id: UUID, request_id: str) -> tuple[UUID, ScrapingJobVersion]:
         async with self._sessions() as session:
             job, version = await self._load_job_version(session, job_id)
+            await guard_job_verification(session, job.id)
             if version.configuration.get("extraction_strategy") in {"ai", "hybrid"}:
                 raise ResourceConflictError("AI job versions must use asynchronous enqueue")
             run = ScrapingRun(
@@ -205,6 +250,7 @@ class ManualExecutionService:
         started_at: datetime,
         ownership: ExecutionOwnership | None = None,
         ai: JobAIExtraction | None = None,
+        inspection: Inspection | None = None,
     ) -> ScrapingRun:
         finished = utc_now()
         duration = max(0, int((finished - started_at).total_seconds() * 1000))
@@ -244,6 +290,9 @@ class ManualExecutionService:
                 )
                 if isinstance(exc, AIError):
                     message = str(exc)
+                if isinstance(exc, ExtractionInspectionFailure):
+                    attempt.error_code = "extraction_inspection_failed"
+                    message = "deterministic inspection rejected the extracted records"
                 if ai is not None:
                     session.add(ai.audit(run, "failed", exc if isinstance(exc, AIError) else None))
                 attempt.error_message = message[:2000]
@@ -283,6 +332,8 @@ class ManualExecutionService:
                         )
                     )
                 run.updated_at = finished
+                if inspection is not None:
+                    await inspection.persist(session, run, self._settings, save_profiles=False)
                 await session.commit()
                 await session.refresh(run)
                 return run
@@ -336,6 +387,7 @@ class ManualExecutionService:
         started = utc_now()
         heartbeat = asyncio.create_task(self._heartbeat_loop(ownership))
         ai = None
+        inspection = None
         try:
             async with asyncio.timeout(self._settings.max_execution_seconds):
                 async with self._semaphore:
@@ -345,30 +397,19 @@ class ManualExecutionService:
                     extraction = ExtractionSchema.model_validate(version.extraction_schema)
                     if configuration.extraction_strategy != "deterministic":
                         ai = JobAIExtraction(self._settings, configuration, extraction)
-                    scrape_request = ScrapeRequest(
-                        url=target_url,
-                        extraction=extraction if ai is None else None,
-                        render_mode=configuration.render_mode,
-                        timeout_seconds=min(
-                            configuration.request_timeout_seconds,
-                            self._settings.default_timeout_seconds,
-                        ),
-                        max_response_bytes=self._settings.max_response_bytes,
-                        max_retries=configuration.retry_limit,
-                        requests_per_second=min(
-                            configuration.requests_per_second,
-                            self._settings.default_requests_per_second,
-                        ),
-                        respect_robots_txt=True,
+                    inspection = await prepare_inspection(
+                        self._sessions, self._settings, version, run_id, configuration
                     )
-                    crawl_request = CrawlRequest(
-                        scrape=scrape_request,
-                        max_depth=configuration.pagination.crawl_depth,
-                        max_pages=configuration.pagination.max_pages,
-                        concurrency=configuration.concurrency_limit,
-                        link_selector=configuration.pagination.link_selector,
-                        same_domain=configuration.pagination.same_domain,
+                    crawl_request = build_crawl_request(
+                        self._settings,
+                        configuration,
+                        target_url,
+                        extraction if ai is None and inspection is None else None,
                     )
+                    if inspection is not None and inspection.verifying:
+                        crawl_request.max_pages = min(
+                            crawl_request.max_pages, self._settings.recovery_max_pages
+                        )
                     async with self._scrapers(configuration) as scraper:
                         crawl_result = await Crawler(scraper).crawl(
                             crawl_request,
@@ -376,6 +417,11 @@ class ManualExecutionService:
                                 ownership
                             ),
                         )
+                    if inspection is not None:
+                        had_documents = bool(crawl_result.pages)
+                        crawl_result = inspection.apply(crawl_result, extraction, configuration)
+                        if not crawl_result.pages and (had_documents or inspection.verifying):
+                            raise ExtractionInspectionFailure("no validated records")
                     if ai is not None:
                         crawl_result = await ai.apply(
                             crawl_result,
@@ -411,7 +457,7 @@ class ManualExecutionService:
                                 try:
                                     normalized = (
                                         page.data
-                                        if ai is not None
+                                        if ai is not None or inspection is not None
                                         else normalize_record(
                                             page.data, configuration.field_formats
                                         )
@@ -457,7 +503,9 @@ class ManualExecutionService:
                                 duration_ms=max(
                                     0, int((finished - started).total_seconds() * 1000)
                                 ),
-                                pages_processed=len(crawl_result.pages),
+                                pages_processed=len({p.final_url for p in crawl_result.pages})
+                                if inspection is not None
+                                else len(crawl_result.pages),
                                 records_extracted=len(crawl_result.pages),
                                 records_inserted=inserted_count,
                                 duplicates_skipped=duplicate_count,
@@ -466,6 +514,13 @@ class ManualExecutionService:
                             )
                             if ai is not None:
                                 session.add(ai.audit(owned_run, "succeeded"))
+                            if inspection is not None:
+                                await inspection.persist(
+                                    session,
+                                    owned_run,
+                                    self._settings,
+                                    save_profiles=not record_errors,
+                                )
                             await session.commit()
                             return owned_run
                         except Exception:
@@ -492,7 +547,7 @@ class ManualExecutionService:
                 if manual:
                     raise
         except Exception as exc:
-            return await self._mark_failed(run_id, exc, started, ownership, ai)
+            return await self._mark_failed(run_id, exc, started, ownership, ai, inspection)
         finally:
             heartbeat.cancel()
             with suppress(asyncio.CancelledError):

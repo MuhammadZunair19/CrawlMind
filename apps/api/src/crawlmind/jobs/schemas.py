@@ -44,6 +44,7 @@ class JobExecutionConfiguration(BaseModel):
     destination_allowlist: list[str] = Field(default_factory=list, max_length=100)
     identity_fields: list[str] = Field(default_factory=list, max_length=20)
     field_formats: dict[str, FieldFormat] = Field(default_factory=dict)
+    record_container: str | None = Field(default=None, min_length=1, max_length=160)
     extraction_strategy: Literal["deterministic", "ai", "hybrid"] = "deterministic"
     ai_fields: list[str] = Field(default_factory=list, max_length=20)
     ai_allow_fallback: bool = False
@@ -157,6 +158,7 @@ class JobVersionResponse(BaseModel):
     configuration: dict[str, Any]
     extraction_schema: dict[str, Any]
     configuration_hash: str
+    recovery_provenance: dict[str, Any] | None = None
     created_at: datetime
 
 
@@ -191,6 +193,7 @@ class RunResponse(BaseModel):
     duplicates_skipped: int
     error_code: str | None
     error_message: str | None
+    recovery_diagnostic: dict[str, Any] | None = None
     queued_at: datetime | None
     cancellation_requested_at: datetime | None
     retry_count: int

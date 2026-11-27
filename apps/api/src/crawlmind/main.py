@@ -14,6 +14,7 @@ from crawlmind.api.health import router as health_router
 from crawlmind.api.jobs import router as jobs_router
 from crawlmind.api.monitoring import router as monitoring_router
 from crawlmind.api.records import router as records_router
+from crawlmind.api.recovery import router as recovery_router
 from crawlmind.api.runs import router as runs_router
 from crawlmind.api.schedules import router as schedules_router
 from crawlmind.config import Settings, get_settings
@@ -84,6 +85,7 @@ def create_app(
     app.include_router(dead_letters_router, prefix="/api/v1")
     app.include_router(monitoring_router, prefix="/api/v1")
     app.include_router(ai_router, prefix="/api/v1")
+    app.include_router(recovery_router, prefix="/api/v1")
     install_error_handlers(app)
     return app
 

@@ -56,5 +56,7 @@ jobs:
       - run: ruff check .
       - run: mypy apps/api/src
       - run: pytest
+      - run: python -m crawlmind.recovery.evaluation --dataset tests/fixtures/phase5/held_out.json
       - run: docker compose config --quiet
+      - run: docker compose --profile ai-host config --quiet
 

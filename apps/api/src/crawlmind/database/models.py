@@ -76,6 +76,7 @@ class ScrapingJob(Base):
         Boolean, nullable=False, default=True, server_default=text("true")
     )
     current_version: Mapped[int] = mapped_column(Integer, nullable=False)
+    recovery_policy: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utc_now, server_default=text("CURRENT_TIMESTAMP")
     )
@@ -109,6 +110,7 @@ class ScrapingJobVersion(Base):
     configuration: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)
     extraction_schema: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)
     configuration_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    recovery_provenance: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utc_now, server_default=text("CURRENT_TIMESTAMP")
     )
@@ -187,6 +189,7 @@ class ScrapingRun(Base):
     )
     error_code: Mapped[str | None] = mapped_column(String(100))
     error_message: Mapped[str | None] = mapped_column(Text)
+    recovery_diagnostic: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
     queued_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     cancellation_requested_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     idempotency_key: Mapped[str | None] = mapped_column(String(200))
@@ -404,6 +407,155 @@ class RecordEmbedding(Base):
     )
 
 
+RECOVERY_ACTIVE = (
+    "queued",
+    "analyzing",
+    "ai_queued",
+    "awaiting_approval",
+    "approval_queued",
+    "verifying",
+)
+_RECOVERY_ACTIVE_SQL = ",".join(f"'{status}'" for status in RECOVERY_ACTIVE)
+
+
+class SelectorProfile(Base):
+    __tablename__ = "selector_profiles"
+    __table_args__ = (
+        UniqueConstraint("job_version_id", "page_key", name="uq_selector_profile_version_page"),
+        Index("ix_selector_profiles_updated_at", "updated_at"),
+        CheckConstraint("sample_count > 0", name="ck_selector_profile_sample_count"),
+    )
+
+    id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True, default=uuid4)
+    job_version_id: Mapped[UUID] = mapped_column(
+        ForeignKey("scraping_job_versions.id", ondelete="CASCADE")
+    )
+    page_key: Mapped[str] = mapped_column(String(64))
+    structural_fingerprint: Mapped[str] = mapped_column(String(64))
+    historical_profile: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    sample_count: Mapped[int] = mapped_column(Integer, default=1, server_default=text("1"))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, server_default=text("CURRENT_TIMESTAMP")
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, server_default=text("CURRENT_TIMESTAMP")
+    )
+
+
+class RecoveryAttempt(Base):
+    __tablename__ = "recovery_attempts"
+    __table_args__ = (
+        UniqueConstraint("original_run_id", name="uq_recovery_original_run"),
+        UniqueConstraint("verification_run_id", name="uq_recovery_verification_run"),
+        Index(
+            "uq_active_recovery_per_job",
+            "job_id",
+            unique=True,
+            postgresql_where=text(f"status IN ({_RECOVERY_ACTIVE_SQL})"),
+        ),
+        Index("ix_recovery_status_updated", "status", "updated_at"),
+        Index("ix_recovery_job_created", "job_id", "created_at"),
+        CheckConstraint(
+            f"status IN ({_RECOVERY_ACTIVE_SQL},"
+            "'recovered','rejected','failed','rolled_back','cancelled')",
+            name="ck_recovery_status",
+        ),
+        CheckConstraint(
+            "generation >= 0 AND execution_count >= 0 AND retry_count >= 0",
+            name="ck_recovery_attempt_count",
+        ),
+    )
+
+    id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True, default=uuid4)
+    job_id: Mapped[UUID] = mapped_column(ForeignKey("scraping_jobs.id", ondelete="RESTRICT"))
+    original_run_id: Mapped[UUID] = mapped_column(
+        ForeignKey("scraping_runs.id", ondelete="RESTRICT")
+    )
+    source_job_version_id: Mapped[UUID] = mapped_column(
+        ForeignKey("scraping_job_versions.id", ondelete="RESTRICT")
+    )
+    promoted_job_version_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("scraping_job_versions.id", ondelete="RESTRICT")
+    )
+    rollback_job_version_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("scraping_job_versions.id", ondelete="RESTRICT")
+    )
+    verification_run_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("scraping_runs.id", ondelete="RESTRICT")
+    )
+    selected_candidate_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey(
+            "recovery_candidates.id",
+            name="fk_recovery_selected_candidate",
+            use_alter=True,
+            ondelete="SET NULL",
+        )
+    )
+    status: Mapped[str] = mapped_column(String(24))
+    stage: Mapped[str] = mapped_column(String(16))
+    failure_category: Mapped[str] = mapped_column(String(48))
+    diagnostic: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    recovery_policy: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    summary: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    approval_kind: Mapped[str | None] = mapped_column(String(16))
+    error_code: Mapped[str | None] = mapped_column(String(64))
+    confidence_score: Mapped[float | None]
+    ai_assistance_used: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default=text("false")
+    )
+    generation: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"))
+    execution_count: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"))
+    retry_count: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"))
+    lease_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, server_default=text("CURRENT_TIMESTAMP")
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, server_default=text("CURRENT_TIMESTAMP")
+    )
+
+
+class RecoveryCandidate(Base):
+    __tablename__ = "recovery_candidates"
+    __table_args__ = (
+        Index("ix_recovery_candidates_attempt_score", "recovery_attempt_id", "validation_score"),
+        CheckConstraint("validation_score BETWEEN 0 AND 1", name="ck_recovery_candidate_score"),
+    )
+
+    id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True, default=uuid4)
+    recovery_attempt_id: Mapped[UUID] = mapped_column(
+        ForeignKey("recovery_attempts.id", ondelete="CASCADE")
+    )
+    generation: Mapped[int] = mapped_column(Integer)
+    generation_method: Mapped[str] = mapped_column(String(16))
+    plan: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    validation_score: Mapped[float]
+    score_breakdown: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    evidence_summary: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, server_default=text("CURRENT_TIMESTAMP")
+    )
+
+
+class RecoveryEvent(Base):
+    __tablename__ = "recovery_events"
+    __table_args__ = (
+        Index("ix_recovery_event_attempt_created", "recovery_attempt_id", "created_at"),
+    )
+
+    id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True, default=uuid4)
+    recovery_attempt_id: Mapped[UUID] = mapped_column(
+        ForeignKey("recovery_attempts.id", ondelete="CASCADE")
+    )
+    event_type: Mapped[str] = mapped_column(String(40))
+    event_metadata: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, server_default=text("CURRENT_TIMESTAMP")
+    )
+
+
 class TaskOutbox(Base):
     __tablename__ = "task_outbox"
     __table_args__ = (
@@ -413,13 +565,20 @@ class TaskOutbox(Base):
             name="ck_task_outbox_status",
         ),
         Index("ix_outbox_dispatch", "status", "available_at", "created_at"),
-        CheckConstraint("num_nonnulls(run_id, ai_operation_id) = 1", name="ck_outbox_one_target"),
+        CheckConstraint(
+            "num_nonnulls(run_id, ai_operation_id, recovery_attempt_id) = 1",
+            name="ck_outbox_one_target",
+        ),
     )
 
     id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True, default=uuid4)
     run_id: Mapped[UUID | None] = mapped_column(ForeignKey("scraping_runs.id", ondelete="CASCADE"))
     ai_operation_id: Mapped[UUID | None] = mapped_column(
         ForeignKey("ai_operations.id", ondelete="CASCADE", name="fk_outbox_ai_operation"),
+        index=True,
+    )
+    recovery_attempt_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("recovery_attempts.id", ondelete="CASCADE", name="fk_outbox_recovery_attempt"),
         index=True,
     )
     event_key: Mapped[str] = mapped_column(String(250), nullable=False)

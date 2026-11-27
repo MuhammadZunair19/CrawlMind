@@ -6,6 +6,7 @@ from crawlmind.ai.operations import OperationService
 from crawlmind.config import get_settings
 from crawlmind.database import Database
 from crawlmind.execution.recovery import reconcile_expired_leases
+from crawlmind.recovery.service import RecoveryService
 from crawlmind.scheduling.service import ScheduleDispatcher
 from crawlmind.tasks.celery_app import celery_app
 from crawlmind.tasks.worker_lifecycle import current_worker_id, touch_worker
@@ -21,6 +22,7 @@ async def _with_database(operation: str) -> None:
         elif operation == "reconcile":
             await reconcile_expired_leases(sessions, settings)
             await OperationService(sessions, settings).reconcile()
+            await RecoveryService(sessions, settings).reconcile()
         elif operation == "heartbeat":
             async with sessions() as session:
                 await touch_worker(session, settings, worker_id=current_worker_id())
