@@ -14,7 +14,7 @@ from crawlmind.scraping.errors import (
 )
 from crawlmind.scraping.extraction import content_hash, extract
 from crawlmind.scraping.models import ScrapeRequest, ScrapeResult
-from crawlmind.scraping.rate_limit import DomainRateLimiter
+from crawlmind.scraping.rate_limit import DomainRateLimiter, RateLimiter
 from crawlmind.scraping.robots import HttpRobotsChecker, RobotsChecker
 from crawlmind.scraping.security import UrlSafetyPolicy
 
@@ -28,7 +28,7 @@ class HttpScraper:
         *,
         client: httpx.AsyncClient | None = None,
         robots: RobotsChecker | None = None,
-        rate_limiter: DomainRateLimiter | None = None,
+        rate_limiter: RateLimiter | None = None,
         user_agent: str = "CrawlMind/0.1",
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
     ) -> None:
@@ -129,7 +129,11 @@ class HttpScraper:
             body = await self._read_bounded(response, request.max_response_bytes)
             encoding = response.encoding or "utf-8"
             page_html = body.decode(encoding, errors="replace")
-            data, evidence = extract(page_html, request.extraction, base_url=current_url)
+            data, evidence = (
+                extract(page_html, request.extraction, base_url=current_url)
+                if request.extraction is not None
+                else ({}, {})
+            )
             return ScrapeResult(
                 requested_url=str(request.url),
                 final_url=current_url,

@@ -44,6 +44,9 @@ class JobExecutionConfiguration(BaseModel):
     destination_allowlist: list[str] = Field(default_factory=list, max_length=100)
     identity_fields: list[str] = Field(default_factory=list, max_length=20)
     field_formats: dict[str, FieldFormat] = Field(default_factory=dict)
+    extraction_strategy: Literal["deterministic", "ai", "hybrid"] = "deterministic"
+    ai_fields: list[str] = Field(default_factory=list, max_length=20)
+    ai_allow_fallback: bool = False
 
     @field_validator("destination_allowlist")
     @classmethod
@@ -93,7 +96,9 @@ class JobCreate(BaseModel):
         fields = {field.name: field for field in self.extraction_schema.fields}
         names = set(fields)
         missing = (
-            set(self.configuration.identity_fields) | set(self.configuration.field_formats)
+            set(self.configuration.identity_fields)
+            | set(self.configuration.field_formats)
+            | set(self.configuration.ai_fields)
         ) - names
         if missing:
             raise ValueError(
@@ -108,6 +113,17 @@ class JobCreate(BaseModel):
             raise ValueError(
                 f"identity fields must be required and single-valued: {sorted(unreliable)}"
             )
+        configuration = self.configuration
+        if configuration.extraction_strategy == "hybrid" and not configuration.ai_fields:
+            raise ValueError("hybrid extraction requires explicit AI field permissions")
+        if configuration.extraction_strategy != "hybrid" and (
+            configuration.ai_fields or configuration.ai_allow_fallback
+        ):
+            raise ValueError("AI field permissions and fallback are hybrid settings")
+        if len(set(configuration.ai_fields)) != len(configuration.ai_fields):
+            raise ValueError("AI field permissions must be unique")
+        if configuration.extraction_strategy != "deterministic" and len(fields) > 20:
+            raise ValueError("AI jobs support at most 20 fields")
         return self
 
 
@@ -175,6 +191,14 @@ class RunResponse(BaseModel):
     duplicates_skipped: int
     error_code: str | None
     error_message: str | None
+    queued_at: datetime | None
+    cancellation_requested_at: datetime | None
+    retry_count: int
+    maximum_attempts: int
+    active_attempt_id: UUID | None
+    execution_generation: int
+    retry_reason: str | None
+    next_retry_at: datetime | None
     correlation_id: str
     created_at: datetime
     updated_at: datetime

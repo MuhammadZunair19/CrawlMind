@@ -29,6 +29,9 @@
 - Never log secrets, full page bodies, credentials, tokens, or sensitive query strings.
 - Never log database URLs, extracted record bodies, or export contents.
 - Respect `robots.txt`, terms, rate limits, and authorization boundaries.
+- Use local Ollama and operator-installed offline embedding weights for Phase 4. Keep AI disabled by default. Keep provider origins separate from scraper destinations and cloud tracing disabled.
+- Treat model output as untrusted proposals. Verify selectors and evidence using bounded deterministic code. Store minimal operation data and keep inference outside database transactions.
+- Persist AI results only under a current lease and generation fence. Keep semantic suggestions advisory and exact hashes authoritative.
 
 ## Quality gates
 
@@ -38,4 +41,5 @@
 - Never loosen production policy to satisfy a test.
 - Run `ruff format --check .`, `ruff check .`, `mypy apps/api/src`, and `pytest` before marking a phase complete.
 - PostgreSQL tests may run only against a disposable database whose name ends in `_test`; never substitute SQLite for PostgreSQL behavior.
+- Phase 4 integration tests require pgvector on PostgreSQL 17. Real-model tests require explicit opt-in and existing local weights. Report model-free, mocked, and real-model results separately.
 

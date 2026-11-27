@@ -1,0 +1,1 @@
+"""Lightweight automation monitoring."""

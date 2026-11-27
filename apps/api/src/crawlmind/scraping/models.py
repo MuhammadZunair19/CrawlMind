@@ -55,7 +55,7 @@ class ScrapeRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     url: HttpUrl
-    extraction: ExtractionSchema
+    extraction: ExtractionSchema | None = None
     render_mode: RenderMode = RenderMode.AUTO
     timeout_seconds: float = Field(default=30.0, gt=0, le=300)
     max_response_bytes: int = Field(default=10 * 1024 * 1024, ge=1024, le=100 * 1024 * 1024)

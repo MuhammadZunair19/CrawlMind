@@ -7,6 +7,7 @@ from typing import Any
 from crawlmind.scraping.errors import BrowserUnavailableError, RobotsDeniedError, ScrapingError
 from crawlmind.scraping.extraction import content_hash, extract
 from crawlmind.scraping.models import ScrapeRequest, ScrapeResult
+from crawlmind.scraping.rate_limit import DomainRateLimiter, RateLimiter
 from crawlmind.scraping.robots import RobotsChecker
 from crawlmind.scraping.security import UrlSafetyPolicy
 
@@ -19,15 +20,18 @@ class BrowserScraper:
         robots: RobotsChecker,
         user_agent: str = "CrawlMind/0.1",
         playwright_factory: Any | None = None,
+        rate_limiter: RateLimiter | None = None,
     ) -> None:
         self._policy = policy
         self._robots = robots
         self._user_agent = user_agent
         self._playwright_factory = playwright_factory
+        self._rate_limiter = rate_limiter or DomainRateLimiter()
 
     async def scrape(self, request: ScrapeRequest) -> ScrapeResult:
         started = time.monotonic()
         destination = await self._policy.validate(str(request.url))
+        await self._rate_limiter.wait(destination.host, request.requests_per_second)
         if request.respect_robots_txt and not await self._robots.allowed(
             destination.url, self._user_agent, request.timeout_seconds
         ):
@@ -82,7 +86,11 @@ class BrowserScraper:
                 from crawlmind.scraping.errors import ResponseTooLargeError
 
                 raise ResponseTooLargeError("rendered page exceeds configured limit")
-            data, evidence = extract(page_html, request.extraction, base_url=final.url)
+            data, evidence = (
+                extract(page_html, request.extraction, base_url=final.url)
+                if request.extraction is not None
+                else ({}, {})
+            )
             return ScrapeResult(
                 requested_url=str(request.url),
                 final_url=final.url,

@@ -23,7 +23,7 @@ def content_hash(content: str) -> str:
     return sha256(content.encode("utf-8")).hexdigest()
 
 
-def _convert(value: str, value_type: ValueType, base_url: str) -> Any:
+def convert_value(value: str, value_type: ValueType, base_url: str) -> Any:
     cleaned = " ".join(value.split())
     try:
         if value_type is ValueType.STRING:
@@ -128,7 +128,9 @@ def extract(
             evidence[field.name] = []
             continue
         try:
-            converted = [_convert(value, field.value_type, base_url) for value, _ in candidates]
+            converted = [
+                convert_value(value, field.value_type, base_url) for value, _ in candidates
+            ]
         except ExtractionValidationError as exc:
             errors.append(f"field {field.name!r}: {exc}")
             continue

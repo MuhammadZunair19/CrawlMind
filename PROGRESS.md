@@ -2,7 +2,94 @@
 
 ## Current phase
 
-Phase 2 — complete and verified on Windows with Python 3.12.2, PostgreSQL 17.7, and Docker Engine 29.7.2. Work stops here pending explicit approval for Phase 3.
+Phase 4 is implemented. The mandatory suite, pgvector, deterministic benchmark, and model-free distribution paths passed on Windows and Linux containers. Full model verification is pending local Qwen and MiniLM weights. The implementation scope ends at Phase 4.
+
+## Phase 4 delivered
+
+- `crawlmind/ai` contains the local Ollama boundary, prompt registry, DOM and evidence verification, extraction graph, durable operation service, offline embeddings, and evaluation runner.
+- `crawlmind/api/ai.py` exposes status, model metadata, metrics, schema and selector proposals, extraction, operation history and cancellation, embeddings, and similarity. See the endpoint inventory in [README.md](README.md).
+- `crawlmind/tasks/ai_tasks.py` and the extended outbox and run coordinator route AI work to the optional `ai` queue. PostgreSQL bounds admission and inference concurrency. Releases preserve existing job versions and fence record and operation writes.
+- `20261125_03` creates `ai_operations` and `record_embeddings`, enables pgvector, and extends the outbox with one operation or run target. Compose preserves the PostgreSQL 17.7 Alpine base and existing volume mount.
+- Provider prompts are tool-free and versioned. AI-produced values require literal, normalized evidence. Similarity results remain advisory and use current, same-job vectors with matching comparison fields and model revision.
+- The integration corrected expired run lease acceptance, aligned lock ordering between recovery and persistence, and prevented crawler normalization from stripping URL credentials before rejection.
+
+## Phase 4 verification
+
+Executed on 2026-11-25 (Asia/Karachi).
+
+| Check | Result |
+|---|---|
+| Original Phase 3 `pytest` baseline | 81 passed in 10.59 seconds |
+| Final `pytest -q` with disposable PostgreSQL/pgvector and Valkey | 109 passed, 2 opt-in model tests skipped in 27.95 seconds |
+| `ruff format --check .` and `ruff check .` | Passed on 102 files |
+| `mypy apps/api/src` | Passed on 72 source files |
+| `python -m pip check` and `python -m compileall -q apps/api/src` | Passed |
+| Offline Alembic upgrade and `20261125_03:20261124_02` downgrade SQL | Generated successfully |
+| Live Alembic upgrade, downgrade to `20261124_02`, and re-upgrade | Passed against PostgreSQL 17.7 with pgvector. Head is `20261125_03`. `alembic check` found no drift. |
+| Docker Compose config | Default, `ai`, and `ai-host` validated |
+| Default isolated Compose build and startup | All required services healthy, migration exited successfully, `/health/ready` returned `ready`, `/ai/status` returned `disabled` |
+| Optional `ai-host` Compose build and startup | AI worker healthy and registered. Core API ready. The worker accepted a schema request via HTTP 202 and persisted `ai_model_unavailable` with prompt version `1`. Queue depth returned to 0. |
+| PostgreSQL, Celery, and Valkey integration | API-to-outbox-to-worker delivery, worker-loss recovery and stale-result rejection, cancellation, vector dimensions, concurrent vector upserts and stale exclusion passed |
+| Fixture benchmark | 6 cases, 7 records, deterministic field precision 1.0000, recall 0.9375, F1 0.9677, mean per case 239.201 ms |
+
+The installed Ollama 0.23.2 daemon reported an empty model list. No MiniLM snapshot was present in the inspected cache. The schema, selector, hybrid, and injection demonstrations use scripted model responses. Similarity persistence uses supplied test vectors. Actual generation, embedding latency, and model quality require the opt-in runs. The private `ai` profile passed Compose configuration validation. See the [benchmark and demonstrations](docs/benchmarks/phase-4.md), [architecture and threat model](docs/architecture/phase-4.md), and [Windows and Docker setup](docs/development/local-ai-setup.md).
+
+Phase 5 can build on read-only selector proposals and validated evidence. Verify live local inference with the chosen model before relying on its proposals operationally.
+
+Verification cleanup removed the isolated smoke project's PostgreSQL and Valkey volumes and the two tmpfs-backed test containers. Those disposable results are no longer recoverable. Existing user volumes and unrelated services were preserved.
+
+## Phase 3 delivered
+
+- Added an atomic run/outbox submission path, `202 Accepted` enqueue API, stable event/task identities, safe concurrent `SKIP LOCKED` dispatch, bounded publication backoff, and at-least-once delivery documentation.
+- Added PostgreSQL execution attempts, monotonic fencing, leases, heartbeats, stale-owner rejection, bounded persistent retries, cooperative cancellation, dead-letter registration/resolution/replay, and worker-loss recovery.
+- Preserved one shared scraping/normalization/record path for manual and Celery execution. Async engines, event loops, HTTP clients, and browser resources are created and closed inside each worker task process.
+- Added five-field cron schedules with IANA timezones, dynamic database polling from Beat, unique occurrences, skip overlap policy, skip/coalesce misfires, enable/disable/archive/manual trigger, and bounded dispatcher batches.
+- Replaced process-only HTTP/browser rate limiting with an optional Valkey Lua reservation shared by API and worker processes. Distributed mode fails closed when Valkey is unavailable.
+- Added worker heartbeats, active-attempt counts, queue state with explicit unavailable semantics, run/dead-letter/outbox counts, and automation health endpoints.
+- Added the Phase 3 Alembic migration without changing Phase 2 history, JSON-only Celery serialization, late acknowledgements, worker-loss rejection, separate scraping/maintenance queues, and disabled result storage.
+- Added the API, PostgreSQL, Valkey, two worker roles, Beat, migration, and outbox-dispatcher Compose services with internal databases/broker, health ordering, graceful shutdown, non-root application images, and scalable scraping workers.
+- Added unit, real PostgreSQL, real Valkey, and real non-eager Celery worker tests; CI now provisions both PostgreSQL and Valkey.
+
+## Phase 3 runtime demonstrations
+
+- Two `202` submissions ran simultaneously on distinct worker identities and each persisted one `Example Domain` record.
+- A timezone-aware `Asia/Karachi` schedule created one deduplicated occurrence and a successful scheduled run.
+- With Valkey stopped, submission remained durably `pending`; after Valkey restarted—without restarting workers or the dispatcher—the run succeeded.
+- A controlled HTTP 503 produced three persisted retryable attempts, two bounded retries, and one dead-letter record.
+- A running delayed request accepted a cancellation signal and terminated as `cancelled` at the next safe boundary.
+- Terminating the owning worker produced a `lost` attempt with fencing token 1; the other worker claimed token 2 and completed successfully without corrupting the existing record.
+
+## Phase 3 database decisions and deviations
+
+- Added `submission_fingerprint`, `claimed_at`, retry reason/time, and schedule misfire grace fields needed for conflict detection and bounded recovery.
+- `active_attempt_id` is a deferred foreign key because runs and attempts reference each other. `execution_generation` is the authoritative monotonically increasing fence.
+- The downgrade retains run/result rows but maps Phase 3-only queued/retrying states to pending and trigger types to manual because the Phase 2 schema cannot represent them. Downgrades remain explicit operator actions.
+- A dedicated maintenance worker was added beyond the minimum service list so schedule and recovery ticks cannot be starved by long scraping tasks.
+
+## Phase 3 verification results
+
+Executed on 2026-11-24 (Asia/Karachi):
+
+| Command/check | Actual result |
+|---|---|
+| Phase 2 baseline `pytest` before Phase 3 changes | Passed; 67 tests in 8.61 seconds |
+| Full `pytest` with disposable PostgreSQL and Valkey | Passed; 81 tests in 20.78 seconds |
+| Real non-eager Celery transport test | Passed with an actual worker and Valkey broker |
+| Real Valkey multi-client rate-limit test | Passed with two independent clients |
+| `ruff format --check .` | Passed; 83 files already formatted |
+| `ruff check .` | Passed |
+| `mypy apps/api/src` | Passed; no issues in 57 source files |
+| `python -m pip check` | Passed; no broken requirements |
+| `python -m compileall -q apps/api/src` | Passed |
+| `git diff --check` | Passed |
+| `docker compose config --quiet` | Passed |
+| `alembic upgrade head --sql` | Passed; both Phase 2 and Phase 3 PostgreSQL upgrade SQL generated |
+| `alembic downgrade 20261124_02:20261124_01 --sql` | Passed; Phase 3 downgrade SQL generated |
+| Live migration downgrade/upgrade test | Passed against disposable PostgreSQL 17.7 |
+| Live `alembic current` | `20261124_02 (head)` |
+| Live `alembic check` | Passed; no new upgrade operations detected |
+| Full `docker compose ... up -d --build --wait` | Passed; PostgreSQL, Valkey, API, scraping worker, maintenance worker, Beat, and outbox dispatcher healthy; migration completed |
+| Live automation monitoring | API ready; two idle scraping workers self-registered with distinct node identities; maintenance worker online; queue state known; scraping and maintenance depths 0; outbox backlog 0 |
 
 ## Phase 2 delivered
 
@@ -29,7 +116,7 @@ Phase 2 — complete and verified on Windows with Python 3.12.2, PostgreSQL 17.7
 - The current record entity is unique on `(job_id, record_key)` and stores the latest normalized content; observations preserve every run-specific state.
 - Identity falls back to canonical source URL when no reliable identity fields are configured. Configured identity fields must be required and single-valued.
 
-## Verification results
+## Phase 2 verification results
 
 Executed on 2026-11-24 (Asia/Karachi):
 
@@ -74,14 +161,14 @@ The disposable test/development containers, network, and smoke-test volume creat
 ## Known limitations
 
 - The API remains unauthenticated and must stay on loopback or a trusted local network until Phase 6.
-- Manual execution is tied to the API process and cannot survive a process crash. Stale reconciliation records interrupted runs; durable workers belong to Phase 3.
-- A process interruption in the narrow interval after committing a pending run but before returning its ID relies on stale reconciliation.
 - Record identity fallback by source URL cannot separate multiple logical entities extracted from one page; those jobs must define identity fields.
 - Browser body limits are enforced after DOM serialization; container memory/CPU and network egress controls remain necessary for untrusted deployment.
 - Application SSRF validation cannot fully eliminate the DNS resolution-to-connect race in third-party transports; production workers require egress filtering.
-- There is no scheduling, distributed queue, worker coordination, AI, recovery, authentication, frontend, workflow engine, notification system, or Prometheus/Grafana stack yet.
+- Queue metrics are intentionally operational snapshots rather than durable accounting; PostgreSQL run/outbox/attempt state remains authoritative.
+- Cancellation is cooperative and takes effect at scraper safety boundaries rather than by forcibly terminating a worker process.
+- There is no AI extraction, selector recovery, authentication, frontend, workflow engine, notification system, or Prometheus/Grafana stack yet; those remain later phases.
 
-## Phase 3 readiness
+## Phase 4 readiness
 
-Ready. Job versions, run lifecycle, conflict constraints, normalization, record upserts, provenance, and the scraper context boundary can be reused by Celery workers. Phase 3 should move execution ownership to durable tasks, add Valkey/Redis, retries, cancellation coordination, dead-letter handling, idempotency keys, schedules, overlap policy, and worker/queue health without changing Phase 2 history semantics.
+Ready. Durable execution now preserves immutable job versions and run provenance across retries, dead-letter replay, schedules, cancellation, broker outages, and worker loss. Phase 4 can add local AI extraction behind the existing execution and validation boundaries without changing Phase 2 history or Phase 3 ownership semantics.
 

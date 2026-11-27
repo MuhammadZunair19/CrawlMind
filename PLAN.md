@@ -41,13 +41,13 @@ Dependencies: Python 3.12; Chromium is required only for browser-backed executio
 
 Implemented and verified PostgreSQL, async SQLAlchemy 2, Alembic, scraping-job CRUD/archival, immutable versions, bounded manual execution, run history, deterministic normalization, atomic exact deduplication, run observations, CSV/JSON exports, database readiness, and PostgreSQL integration tests.
 
-## Phase 3 — distributed execution and scheduling
+## Phase 3 — distributed execution and scheduling (complete)
 
-Add Celery with Valkey/Redis, retry/dead-letter/idempotency policies, cancellation, Beat schedules, overlap prevention, worker health, and queue metrics.
+Implemented and verified Celery 5.7 with Valkey 9.2, a transactional outbox, asynchronous/idempotent submission, PostgreSQL leases and fencing, persistent retries and dead letters, cooperative cancellation, database-driven Beat schedules, overlap/misfire policies, shared rate limiting, worker/queue monitoring, failure recovery, and the complete Compose topology.
 
-## Phase 4 — local AI extraction
+## Phase 4 — local AI extraction (implemented, live model verification pending)
 
-Add an Ollama provider (Qwen3:4b default), validated structured output, prompt-injection isolation, natural-language schema generation, evidence/confidence checks, and mocked/opt-in local inference tests.
+Implemented optional Ollama schema and selector proposals, evidence-grounded AI and hybrid extraction, bounded LangGraph execution, durable AI operations, offline Sentence Transformers embeddings, and advisory pgvector similarity. Mandatory tests run without model downloads. Live Qwen and MiniLM verification requires installed local weights.
 
 ## Phase 5 — selector recovery
 

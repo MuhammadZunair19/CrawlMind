@@ -2,7 +2,8 @@
 
 import asyncio
 from collections import deque
-from urllib.parse import urlsplit
+from collections.abc import Awaitable, Callable
+from urllib.parse import urljoin, urlsplit
 
 from bs4 import BeautifulSoup
 
@@ -16,8 +17,14 @@ class Crawler:
     def __init__(self, scraper: Scraper) -> None:
         self._scraper = scraper
 
-    async def crawl(self, request: CrawlRequest) -> CrawlResult:
+    async def crawl(
+        self,
+        request: CrawlRequest,
+        cancellation_check: Callable[[], Awaitable[bool]] | None = None,
+    ) -> CrawlResult:
         start = normalize_url(str(request.scrape.url))
+        if urlsplit(str(request.scrape.url)).username is not None:
+            raise UnsafeUrlError("credentials in destination URLs are forbidden")
         start_host = urlsplit(start).hostname
         queue: deque[tuple[str, int]] = deque([(start, 0)])
         seen: set[str] = set()
@@ -35,6 +42,8 @@ class Crawler:
                 return url, depth, None, exc
 
         while queue and len(seen) < request.max_pages:
+            if cancellation_check is not None and await cancellation_check():
+                raise asyncio.CancelledError
             batch: list[tuple[str, int]] = []
             while queue and len(batch) < request.concurrency and len(seen) < request.max_pages:
                 url, depth = queue.popleft()
@@ -43,6 +52,8 @@ class Crawler:
                 seen.add(url)
                 batch.append((url, depth))
             results = await asyncio.gather(*(fetch(url, depth) for url, depth in batch))
+            if cancellation_check is not None and await cancellation_check():
+                raise asyncio.CancelledError
             for url, depth, result, error in results:
                 if error is not None:
                     errors[url] = f"{type(error).__name__}: {error}"
@@ -58,6 +69,8 @@ class Crawler:
                     if not isinstance(href, str):
                         continue
                     try:
+                        if urlsplit(urljoin(result.final_url, href)).username is not None:
+                            continue
                         target = normalize_url(href, base_url=result.final_url)
                     except (UnsafeUrlError, ValueError):
                         target = None

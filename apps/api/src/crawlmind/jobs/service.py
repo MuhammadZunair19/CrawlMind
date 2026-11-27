@@ -27,6 +27,9 @@ def version_payload(
     extraction_schema: ExtractionSchema,
 ) -> tuple[dict[str, Any], dict[str, Any], str]:
     config_data = configuration.model_dump(mode="json")
+    if configuration.extraction_strategy == "deterministic":
+        for key in ("extraction_strategy", "ai_fields", "ai_allow_fallback"):
+            config_data.pop(key)
     config_data["target_url"] = target_url
     schema_data = extraction_schema.model_dump(mode="json")
     digest = content_fingerprint({"configuration": config_data, "extraction_schema": schema_data})
@@ -41,6 +44,8 @@ class JobService:
 
     async def _validate_configuration(self, payload: JobCreate) -> None:
         config = payload.configuration
+        if config.extraction_strategy != "deterministic" and not self._settings.ai_enabled:
+            raise JobConfigurationError("local AI is disabled")
         if config.pagination.max_pages > self._settings.max_job_pages:
             raise JobConfigurationError("job max_pages exceeds the global limit")
         if config.pagination.crawl_depth > self._settings.max_job_crawl_depth:

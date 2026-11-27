@@ -8,6 +8,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from sqlalchemy.exc import SQLAlchemyError
 
+from crawlmind.ai.provider import AIError
 from crawlmind.database.core import DatabaseNotConfiguredError
 from crawlmind.jobs.errors import (
     JobConfigurationError,
@@ -35,6 +36,16 @@ def error_response(status: int, code: str, message: str) -> JSONResponse:
 
 
 def install_error_handlers(app: FastAPI) -> None:
+    @app.exception_handler(AIError)
+    async def ai_error_handler(_request: Request, exc: AIError) -> JSONResponse:
+        status = {
+            "ai_queue_full": 429,
+            "ai_queue_busy": 429,
+            "embedding_unavailable": 409,
+            "embedding_invalid": 422,
+        }.get(exc.code, 503)
+        return error_response(status, exc.code, str(exc))
+
     @app.exception_handler(JobError)
     async def job_error_handler(_request: Request, exc: JobError) -> JSONResponse:
         if isinstance(exc, ResourceNotFoundError):

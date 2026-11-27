@@ -7,11 +7,15 @@ from uuid import uuid4
 
 from fastapi import FastAPI, Request, Response
 
+from crawlmind.api.ai import router as ai_router
+from crawlmind.api.dead_letters import router as dead_letters_router
 from crawlmind.api.errors import install_error_handlers
 from crawlmind.api.health import router as health_router
 from crawlmind.api.jobs import router as jobs_router
+from crawlmind.api.monitoring import router as monitoring_router
 from crawlmind.api.records import router as records_router
 from crawlmind.api.runs import router as runs_router
+from crawlmind.api.schedules import router as schedules_router
 from crawlmind.config import Settings, get_settings
 from crawlmind.database import Database
 from crawlmind.jobs.execution import (
@@ -76,6 +80,10 @@ def create_app(
     app.include_router(jobs_router, prefix="/api/v1")
     app.include_router(runs_router, prefix="/api/v1")
     app.include_router(records_router, prefix="/api/v1")
+    app.include_router(schedules_router, prefix="/api/v1")
+    app.include_router(dead_letters_router, prefix="/api/v1")
+    app.include_router(monitoring_router, prefix="/api/v1")
+    app.include_router(ai_router, prefix="/api/v1")
     install_error_handlers(app)
     return app
 

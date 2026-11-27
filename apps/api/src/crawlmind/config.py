@@ -1,9 +1,12 @@
 """Validated application configuration."""
 
 from functools import lru_cache
+from typing import Literal
 
-from pydantic import Field, SecretStr, field_validator
+from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+from crawlmind.ai.policy import validate_model_name, validate_origin
 
 
 class Settings(BaseSettings):
@@ -31,6 +34,63 @@ class Settings(BaseSettings):
     max_job_concurrency: int = Field(default=10, ge=1, le=50)
     max_export_records: int = Field(default=10_000, ge=1, le=100_000)
     max_export_bytes: int = Field(default=10 * 1024 * 1024, ge=1024, le=100 * 1024 * 1024)
+    broker_url: SecretStr | None = None
+    worker_concurrency: int = Field(default=2, ge=1, le=32)
+    worker_queues: str = "scraping,maintenance"
+    worker_prefetch_multiplier: int = Field(default=1, ge=1, le=4)
+    task_soft_time_limit_seconds: int = Field(default=330, ge=30, le=7200)
+    task_time_limit_seconds: int = Field(default=360, ge=60, le=7500)
+    broker_visibility_timeout_seconds: int = Field(default=420, ge=60, le=86400)
+    maximum_execution_attempts: int = Field(default=3, ge=1, le=10)
+    retry_base_delay_seconds: int = Field(default=5, ge=1, le=3600)
+    retry_max_delay_seconds: int = Field(default=300, ge=1, le=86400)
+    lease_duration_seconds: int = Field(default=90, ge=15, le=3600)
+    heartbeat_interval_seconds: int = Field(default=15, ge=2, le=300)
+    stale_reconciliation_interval_seconds: int = Field(default=30, ge=5, le=3600)
+    schedule_polling_interval_seconds: int = Field(default=15, ge=5, le=300)
+    minimum_schedule_interval_seconds: int = Field(default=60, ge=30, le=86400)
+    max_schedules_per_job: int = Field(default=20, ge=1, le=100)
+    max_schedule_occurrences_per_tick: int = Field(default=100, ge=1, le=1000)
+    outbox_polling_interval_seconds: float = Field(default=1.0, ge=0.1, le=60)
+    outbox_batch_size: int = Field(default=50, ge=1, le=500)
+    outbox_publication_retry_limit: int = Field(default=10, ge=1, le=100)
+    cancellation_polling_interval_seconds: float = Field(default=2.0, ge=0.25, le=30)
+    worker_offline_after_seconds: int = Field(default=60, ge=10, le=3600)
+    distributed_rate_limiting: bool = True
+
+    ai_enabled: bool = False
+    ai_provider: Literal["ollama"] = "ollama"
+    ollama_base_url: str = "http://127.0.0.1:11434"
+    ollama_model: str = "qwen3:4b"
+    ai_timeout_seconds: float = Field(default=120, ge=1, le=600)
+    ai_max_retries: int = Field(default=2, ge=0, le=4)
+    ai_max_output_tokens: int = Field(default=2048, ge=128, le=8192)
+    ai_max_context_tokens: int = Field(default=8192, ge=2048, le=32768)
+    ai_temperature: float = Field(default=0, ge=0, le=1)
+    ai_max_concurrency: int = Field(default=1, ge=1, le=4)
+    ai_max_pending: int = Field(default=32, ge=1, le=500)
+    ai_max_html_bytes: int = Field(default=200000, ge=1024, le=500000)
+    ai_max_calls: int = Field(default=2, ge=1, le=4)
+    embeddings_enabled: bool = False
+    embedding_model: str = Field(default="sentence-transformers/all-MiniLM-L6-v2", max_length=160)
+    embedding_model_directory: str | None = None
+    embedding_model_version: str = Field(default="", max_length=120)
+    embedding_device: str = Field(default="cpu", pattern=r"^(cpu|mps|cuda(:[0-9]+)?)$")
+    embedding_dimensions: int = Field(default=384, ge=1, le=2000)
+    embedding_batch_size: int = Field(default=8, ge=1, le=32)
+    embedding_max_chars: int = Field(default=2000, ge=64, le=8000)
+    semantic_dedup_enabled: bool = False
+    semantic_similarity_threshold: float = Field(default=0.90, ge=0, le=1)
+
+    @field_validator("ollama_base_url")
+    @classmethod
+    def local_ai_origin(cls, value: str) -> str:
+        return validate_origin(value)
+
+    @field_validator("ollama_model")
+    @classmethod
+    def local_ai_model(cls, value: str) -> str:
+        return validate_model_name(value)
 
     @field_validator("database_url")
     @classmethod
@@ -38,6 +98,37 @@ class Settings(BaseSettings):
         if value is not None and not value.get_secret_value().startswith("postgresql+asyncpg://"):
             raise ValueError("database URL must use postgresql+asyncpg")
         return value
+
+    @field_validator("broker_url")
+    @classmethod
+    def validate_broker_url(cls, value: SecretStr | None) -> SecretStr | None:
+        if value is not None and not value.get_secret_value().startswith(("redis://", "rediss://")):
+            raise ValueError("broker URL must use redis or rediss for Valkey compatibility")
+        return value
+
+    @model_validator(mode="after")
+    def validate_automation_relationships(self) -> "Settings":
+        if self.heartbeat_interval_seconds >= self.lease_duration_seconds:
+            raise ValueError("heartbeat interval must be shorter than lease duration")
+        if self.task_soft_time_limit_seconds >= self.task_time_limit_seconds:
+            raise ValueError("task soft time limit must be shorter than hard time limit")
+        if self.broker_visibility_timeout_seconds <= self.task_time_limit_seconds:
+            raise ValueError("broker visibility timeout must exceed task hard time limit")
+        if self.retry_base_delay_seconds > self.retry_max_delay_seconds:
+            raise ValueError("retry base delay cannot exceed retry maximum delay")
+        if self.ai_max_output_tokens + 1024 > self.ai_max_context_tokens:
+            raise ValueError("AI context must reserve at least 1024 tokens for input")
+        if (self.ai_enabled or self.embeddings_enabled) and (
+            self.ai_timeout_seconds >= self.task_soft_time_limit_seconds
+        ):
+            raise ValueError("AI deadline must be shorter than the Celery soft time limit")
+        if self.semantic_dedup_enabled and not self.embeddings_enabled:
+            raise ValueError("semantic suggestions require embeddings")
+        if self.embeddings_enabled and not (
+            self.embedding_model_directory and self.embedding_model_version.strip()
+        ):
+            raise ValueError("embeddings require a local snapshot directory and model revision")
+        return self
 
     @property
     def allowed_hosts(self) -> frozenset[str]:
