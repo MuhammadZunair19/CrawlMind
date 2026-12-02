@@ -62,12 +62,14 @@ $env:CRAWLMIND_TEST_REAL_EMBEDDINGS = "1"
 
 ## API examples
 
+Sign in and initialize `$origin`, `$crawlSession`, and `$writeHeaders` as in the [authenticated API example](../../README.md#api-example).
+
 ```powershell
-$base = "http://127.0.0.1:8000/api/v1"
-Invoke-RestMethod "$base/ai/status"
+$base = "$origin/api/v1"
+Invoke-RestMethod "$base/ai/status" -WebSession $crawlSession
 $body = @{ instruction = "Extract book titles, prices, ratings and availability." } | ConvertTo-Json
-$op = Invoke-RestMethod -Method Post "$base/ai/schema/generate" -ContentType application/json -Body $body
-Invoke-RestMethod "http://127.0.0.1:8000$($op.status_url)"
+$op = Invoke-RestMethod -Method Post "$base/ai/schema/generate" -WebSession $crawlSession -Headers $writeHeaders -ContentType application/json -Body $body
+Invoke-RestMethod "$origin$($op.status_url)" -WebSession $crawlSession
 ```
 
 Sample selector submission body for `POST /api/v1/ai/selectors/generate` after replacing the URL with a permitted page:
@@ -84,7 +86,7 @@ Sample selector submission body for `POST /api/v1/ai/selectors/generate` after r
 
 For `/ai/extract`, supply the same field definitions and set `strategy` to `ai`, `deterministic`, or `hybrid`. Deterministic and hybrid requests include an `extraction_schema` using the existing job field format. Hybrid requests include `ai_fields` and may explicitly set `allow_fallback`. An optional CSS `record_container` scopes repeated records on standalone extraction and selector proposals. In a versioned job, use `configuration.extraction_strategy`, `configuration.ai_fields`, and `configuration.ai_allow_fallback` and submit using `/jobs/{id}/enqueue`.
 
-Submit `{"fields":["title"]}` to `POST /api/v1/records/{id}/embedding`, then read `/api/v1/records/{id}/similar?fields=title` after both records have current vectors. Similarity is a review signal. For outages check `/ai/status`, `/ai/metrics`, and the AI worker log. Keep authentication deferred deployments on loopback or a trusted host network.
+Submit `{"fields":["title"]}` to `POST /api/v1/records/{id}/embedding`, then read `/api/v1/records/{id}/similar?fields=title` after both records have current vectors. Similarity is a review signal. For outages check `/ai/status`, `/ai/metrics`, and the AI worker log. Keep Ollama and its worker network private.
 
 ## Verification commands
 

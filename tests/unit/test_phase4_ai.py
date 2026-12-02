@@ -426,8 +426,19 @@ async def test_hybrid_extracts_only_permitted_missing_fields() -> None:
 
 @pytest.mark.asyncio
 async def test_disabled_api_works_without_database_or_model() -> None:
+    from uuid import uuid4
+
+    from crawlmind.api.access import Actor, authenticate
+    from crawlmind.database.accounts import UserAccount
+
+    app = create_app(Settings())
+
+    async def signed_in() -> Actor:
+        return Actor(UserAccount(id=uuid4()), uuid4())
+
+    app.dependency_overrides[authenticate] = signed_in
     async with httpx.AsyncClient(
-        transport=httpx.ASGITransport(app=create_app(Settings())), base_url="http://testserver"
+        transport=httpx.ASGITransport(app=app), base_url="http://testserver"
     ) as client:
         assert (await client.get("/api/v1/ai/status")).json()["state"] == "disabled"
         response = await client.post(

@@ -17,7 +17,9 @@ from crawlmind.ai.ollama import OllamaProvider
 from crawlmind.ai.operations import OperationService
 from crawlmind.ai.provider import AIError, LocalModel
 from crawlmind.ai.schemas import EmbeddingRequest, ExtractionRequest, SchemaRequest, SelectorRequest
+from crawlmind.api.access import request_actor
 from crawlmind.api.dependencies import get_session
+from crawlmind.auth.ownership import owns_operation
 from crawlmind.config import Settings
 from crawlmind.database.models import AIOperation, ExtractedRecord
 from crawlmind.jobs.errors import ResourceNotFoundError
@@ -126,7 +128,9 @@ async def submit(request: Request, kind: str, data: dict[str, Any]) -> Accepted:
     settings: Settings = request.app.state.settings
     if not (settings.embeddings_enabled if kind == "embedding" else settings.ai_enabled):
         raise AIError("ai_disabled", "This local AI capability is disabled")
-    operation = await service(request).submit(kind, data, correlation_id.get() or "ai-request")
+    operation = await service(request).submit(
+        kind, data, correlation_id.get() or "ai-request", owner_id=request_actor(request).user.id
+    )
     return Accepted(
         operation_id=operation.id,
         status=operation.status,
@@ -151,6 +155,7 @@ async def extract_page(payload: ExtractionRequest, request: Request) -> Accepted
 
 @router.get("/ai/operations")
 async def list_ai_operations(
+    request: Request,
     session: Session,
     page: Annotated[int, Query(ge=1, le=100000)] = 1,
     page_size: Annotated[int, Query(ge=1, le=100)] = 20,
@@ -159,7 +164,7 @@ async def list_ai_operations(
     | None = None,
     job_id: UUID | None = None,
 ) -> OperationPage:
-    conditions = []
+    conditions = [owns_operation(request_actor(request).user.id)]
     if status is not None:
         conditions.append(AIOperation.status == status)
     if operation_type is not None:
@@ -184,6 +189,8 @@ async def list_ai_operations(
 
 @router.get("/ai/metrics")
 async def ai_metrics(request: Request, session: Session) -> dict[str, Any]:
+    actor = request_actor(request)
+    ownership = owns_operation(actor.user.id)
     usage_fields = (
         "inference_ms",
         "calls",
@@ -204,19 +211,21 @@ async def ai_metrics(request: Request, session: Session) -> dict[str, Any]:
                         func.sum(sql_cast(AIOperation.usage[name].as_string(), Float)).label(name)
                         for name in usage_fields
                     ]
-                )
+                ).where(ownership)
             )
         )
         .mappings()
         .one()
     )
     outcomes = (
-        await session.execute(select(AIOperation.status, func.count()).group_by(AIOperation.status))
+        await session.execute(
+            select(AIOperation.status, func.count()).where(ownership).group_by(AIOperation.status)
+        )
     ).all()
     errors = (
         await session.execute(
             select(AIOperation.error_code, func.count())
-            .where(AIOperation.error_code.is_not(None))
+            .where(ownership, AIOperation.error_code.is_not(None))
             .group_by(AIOperation.error_code)
         )
     ).all()
@@ -225,10 +234,12 @@ async def ai_metrics(request: Request, session: Session) -> dict[str, Any]:
             select(
                 func.sum(AIOperation.validation["proposals"].as_integer()),
                 func.sum(AIOperation.validation["rejected"].as_integer()),
-            )
+            ).where(ownership)
         )
     ).one()
-    queues = await queue_snapshot(request.app.state.settings)
+    queues = (
+        await queue_snapshot(request.app.state.settings) if actor.user.role == "admin" else None
+    )
     return {
         "operations_submitted": sum(count for _, count in outcomes),
         "statuses": {status: count for status, count in outcomes},
@@ -239,8 +250,8 @@ async def ai_metrics(request: Request, session: Session) -> dict[str, Any]:
             "rejected_values": rejected or 0,
             "rejection_rate": (rejected or 0) / proposals if proposals else None,
         },
-        "queue_depth": (queues.get("queues") or {}).get("ai"),
-        "queue_state": queues["state"],
+        "queue_depth": (queues.get("queues") or {}).get("ai") if queues else None,
+        "queue_state": queues["state"] if queues else "restricted",
     }
 
 

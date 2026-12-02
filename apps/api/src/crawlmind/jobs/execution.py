@@ -13,9 +13,11 @@ from sqlalchemy import select, update
 from sqlalchemy.engine import CursorResult
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from sqlalchemy.sql.elements import ColumnElement
 
 from crawlmind.ai.job_extraction import JobAIExtraction
 from crawlmind.ai.provider import AIError
+from crawlmind.auth.ownership import admit_run, owned_jobs
 from crawlmind.config import Settings
 from crawlmind.database.models import (
     AttemptStatus,
@@ -177,6 +179,8 @@ class ManualExecutionService:
         async with self._sessions() as session:
             job, version = await self._load_job_version(session, job_id)
             await guard_job_verification(session, job.id)
+            if not await admit_run(session, job, self._settings):
+                raise ResourceConflictError("account cannot admit another execution")
             if version.configuration.get("extraction_strategy") in {"ai", "hybrid"}:
                 raise ResourceConflictError("AI job versions must use asynchronous enqueue")
             run = ScrapingRun(
@@ -597,12 +601,33 @@ async def list_runs(
     status: str | None,
     sort: str,
     order: str,
+    owner_id: UUID | None = None,
+    trigger_type: str | None = None,
+    created_after: datetime | None = None,
+    created_before: datetime | None = None,
+    version_number: int | None = None,
 ) -> tuple[list[ScrapingRun], int]:
     from sqlalchemy import func
 
     statement = select(ScrapingRun)
     count_statement = select(func.count()).select_from(ScrapingRun)
-    conditions = []
+    conditions: list[ColumnElement[bool]] = []
+    if owner_id is not None:
+        conditions.append(ScrapingRun.job_id.in_(owned_jobs(owner_id)))
+    if trigger_type is not None:
+        conditions.append(ScrapingRun.trigger_type == trigger_type)
+    if created_after is not None:
+        conditions.append(ScrapingRun.created_at >= created_after)
+    if created_before is not None:
+        conditions.append(ScrapingRun.created_at < created_before)
+    if version_number is not None:
+        conditions.append(
+            ScrapingRun.job_version_id.in_(
+                select(ScrapingJobVersion.id).where(
+                    ScrapingJobVersion.version_number == version_number
+                )
+            )
+        )
     if job_id is not None:
         conditions.append(ScrapingRun.job_id == job_id)
     if status is not None:

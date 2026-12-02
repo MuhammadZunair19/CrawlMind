@@ -2,7 +2,45 @@
 
 ## Current phase
 
-Phase 5 selector recovery is implemented. Live Phase 4 Ollama generation passed with the installed `qwen3:4b` model. Live MiniLM verification remains pending the local weights and optional dependencies. Phase 5 exercised real advisory inference, and all three returned suggestions failed independent validation. The implementation scope ends at Phase 5.
+Phase 6 implements accounts, backend ownership, and the Next.js workspace. Verification uses isolated PostgreSQL, Valkey, Celery, and Chromium. Live MiniLM remains pending the local weights and optional dependencies.
+
+## Phase 6 delivered
+
+- Revision `20261202_05` adds Argon2id-backed accounts, opaque hashed sessions, security audit, atomic request counters, and nullable owner references. Assigned ownership is immutable. The operator CLI creates accounts, resets passwords, inventories legacy resources, and assigns individual resources.
+- REST access is scoped to authenticated owners, including nested resources, exports, jobs, schedules, AI operations, recovery, and dead letters. Administrators see system health, aggregate infrastructure and account/audit records. Administration does not confer access to other accounts’ datasets.
+- The App Router workspace consumes actual FastAPI endpoints via one browser origin. Pages cover job creation and editing, execution polling, records and exports, schedules, local AI, recovery review, role-scoped infrastructure, and settings.
+- Compose adds a non-root frontend with its own readiness check. CI builds the full stack and runs backend tests, lockfile checks, frontend tests, and Playwright against controlled fixtures.
+- The pre-change backend baseline was 145 passed and 3 opt-in tests skipped in 106.25 seconds. MiniLM and PyTorch packages and the documented local snapshot directories were absent on this machine. No weights were downloaded.
+
+See the [full-stack architecture](docs/architecture/phase-6.md), [session deployment settings](docs/security/authentication.md), [ownership rules](docs/security/authorization.md), [frontend setup](docs/development/frontend-setup.md), and [controlled demo](docs/development/demo-guide.md).
+
+## Phase 6 verification
+
+Executed on 2026-12-02 (Asia/Karachi) with Python 3.12, Node 24, Docker Desktop, and installed Chromium.
+
+| Command or exercise | Measured result |
+|---|---|
+| Final backend `pytest -q --tb=short` | 153 passed and 3 model opt-ins skipped in 103.73 s against disposable PostgreSQL 17 with pgvector and Valkey. |
+| `ruff format --check .`, `ruff check .`, `mypy apps/api/src`, `python -m pip check`, `compileall` | Passed. Ruff covered 131 files and strict mypy covered 93 source files. |
+| OpenAPI and `npm run api:check` | 83 operations across 75 paths. The security inventory checked the 77 protected operations. Generated TypeScript matched. |
+| `npm ci`, `npm run lint`, `npm run typecheck`, `npm run test`, `npm run build` | Passed. Six frontend tests and a standalone Next.js production build. |
+| Final `npm run e2e` | 3 passed in 36.1 s. Ten Playwright screenshots captured. |
+| Live Alembic round trip | Downgrade to `20261128_04` and upgrade to `20261202_05` preserved 2 jobs, 3 versions, 4 runs, 2 records, 6 observations, 1 schedule, and 1 recovery in the browser fixture database. Re-upgrade left both jobs unassigned. `alembic check` detected no schema drift. |
+| Offline Alembic upgrade and downgrade SQL | Generated successfully. |
+| Model-free held-out recovery benchmark | 2 of 2 recoverable cases, with no regressions. |
+| Compose configuration | Default, `ai`, and `ai-host` profiles passed. |
+| Isolated Compose build and runtime | All required services healthy and migration exited 0. Web readiness passed. The same-origin smoke test verified registration and login, authenticated dashboard access, missing-CSRF denial, standard-user admin denial, profile update, CSP nonce, logout, and disabled AI. |
+| Disposable demo setup | The demo function created a fresh account and two jobs, ran both jobs, triggered and disabled a schedule, and returned an actual recovery awaiting approval. |
+
+Chromium exercised registration and login, wizard-driven job creation, real asynchronous worker execution, CSV and JSON downloads, a schedule occurrence, and recovery approval followed by independent verification of both product prices. Separate browser cases checked foreign resource rejection, administrative denial, logout and revocation, and the operator views. The viewport checks covered 375, 768, 1440, and 1920 pixels. [Screenshot gallery](docs/screenshots/README.md)
+
+Early checks caught fixture assumptions around raw versus stored schema snapshots, objects accessed after a closed transaction, and an already persisted dead letter. The browser check exposed ambiguous select labels, which now use explicit accessible names. The final backend and browser runs include regressions for these behaviors.
+
+Live model inference is optional. The Phase 6 browser and container checks used AI disabled. Prior live Qwen measurements are recorded below. MiniLM verification still needs `sentence-transformers==5.5.1`, PyTorch, and the pinned local safetensors snapshot. [Installation commands](docs/development/local-ai-setup.md)
+
+Verification cleanup removed the isolated smoke project, its two labelled volumes, and the tmpfs-backed test containers. Existing user volumes and unrelated services were preserved.
+
+The Phase 7 boundary is the account-scoped job, execution, and outbox APIs. Personal API keys and email password reset are deferred. The local operator recovery command revokes an account’s sessions when it resets its password.
 
 ## Phase 5 delivered
 

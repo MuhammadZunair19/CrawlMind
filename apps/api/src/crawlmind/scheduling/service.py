@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from crawlmind.ai.admission import admit_job_ai
 from crawlmind.ai.provider import AIError
+from crawlmind.auth.ownership import admit_run, lock_active_owner, owned_jobs
 from crawlmind.config import Settings
 from crawlmind.database.models import (
     RunStatus,
@@ -23,7 +24,7 @@ from crawlmind.database.models import (
 )
 from crawlmind.execution.coordinator import add_execution_event, submission_fingerprint
 from crawlmind.jobs.errors import ResourceConflictError, ResourceNotFoundError
-from crawlmind.recovery.repository import VerificationInProgress, guard_job_verification
+from crawlmind.recovery.repository import guard_job_verification
 from crawlmind.scheduling.schemas import ScheduleCreate, SchedulePatch, next_cron_time
 
 ACTIVE = (
@@ -47,11 +48,22 @@ class ScheduleService:
             raise ValueError("schedule interval is shorter than the configured minimum")
 
     async def create(self, payload: ScheduleCreate) -> Schedule:
-        job = await self._session.get(ScrapingJob, payload.job_id)
+        job = await self._session.get(ScrapingJob, payload.job_id, with_for_update=True)
         if job is None:
             raise ResourceNotFoundError("scraping job was not found")
         if job.archived_at is not None or not job.enabled:
             raise ResourceConflictError("scraping job is disabled or archived")
+        if job.owner_id is not None:
+            await lock_active_owner(self._session, job.owner_id)
+            owned_count = await self._session.scalar(
+                select(func.count())
+                .select_from(Schedule)
+                .where(
+                    Schedule.job_id.in_(owned_jobs(job.owner_id)), Schedule.archived_at.is_(None)
+                )
+            )
+            if int(owned_count or 0) >= self._settings.max_schedules_per_user:
+                raise ResourceConflictError("schedule limit reached for this account")
         count = int(
             await self._session.scalar(
                 select(func.count())
@@ -79,9 +91,11 @@ class ScheduleService:
         return schedule
 
     async def list(
-        self, page: int, page_size: int, job_id: UUID | None
+        self, page: int, page_size: int, job_id: UUID | None, *, owner_id: UUID | None = None
     ) -> tuple[builtins.list[Schedule], int]:
         condition: builtins.list[Any] = [Schedule.archived_at.is_(None)]
+        if owner_id is not None:
+            condition.append(Schedule.job_id.in_(owned_jobs(owner_id)))
         if job_id is not None:
             condition.append(Schedule.job_id == job_id)
         statement = (
@@ -198,6 +212,8 @@ async def _create_scheduled_run(
     if job is None or job.archived_at is not None or not job.enabled:
         raise ResourceConflictError("scheduled job is disabled or archived")
     await guard_job_verification(session, job.id)
+    if not await admit_run(session, job, settings):
+        raise ResourceConflictError("account cannot admit another execution")
     version = await session.scalar(
         select(ScrapingJobVersion).where(
             ScrapingJobVersion.job_id == job.id,
@@ -307,7 +323,7 @@ class ScheduleDispatcher:
                             occurrence_status="coalesced" if late else "created",
                             settings=self._settings,
                         )
-                    except (AIError, VerificationInProgress) as exc:
+                    except (AIError, ResourceConflictError) as exc:
                         session.add(
                             ScheduleOccurrence(
                                 schedule_id=schedule.id,

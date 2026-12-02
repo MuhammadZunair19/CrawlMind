@@ -9,8 +9,8 @@ from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import async_engine_from_config
 
 from crawlmind.config import Settings
-from crawlmind.database.models import Base
 from crawlmind.database import accounts  # noqa: F401
+from crawlmind.database.models import Base
 
 config = context.config
 if config.config_file_name is not None:

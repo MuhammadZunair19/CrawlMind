@@ -252,7 +252,9 @@ async def test_ollama_outage_ordinary_and_hybrid_runs(pg_sessions, postgres_url)
 
 @pytest.mark.celery
 @pytest.mark.valkey
-async def test_api_outbox_real_worker_processes_ai_operation(pg_sessions, postgres_url) -> None:
+async def test_api_outbox_real_worker_processes_ai_operation(
+    pg_sessions, postgres_url, login_client
+) -> None:
     broker = os.getenv("CRAWLMIND_TEST_BROKER_URL")
     if not broker:
         pytest.skip("CRAWLMIND_TEST_BROKER_URL is not configured")
@@ -278,6 +280,7 @@ async def test_api_outbox_real_worker_processes_ai_operation(pg_sessions, postgr
         async with httpx.AsyncClient(
             transport=httpx.ASGITransport(app=app), base_url="http://testserver"
         ) as client:
+            await login_client(client)
             response = await client.post(
                 "/api/v1/ai/schema/generate", json={"instruction": "Extract book titles"}
             )

@@ -1,7 +1,7 @@
 name: crawlmind
 
 x-app-environment: &app-environment
-  CRAWLMIND_ENV: development
+  CRAWLMIND_ENV: ${CRAWLMIND_ENV:-development}
   CRAWLMIND_DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-crawlmind}:${POSTGRES_PASSWORD:-crawlmind-local-only}@postgres:5432/${POSTGRES_DB:-crawlmind}
   CRAWLMIND_BROKER_URL: redis://valkey:6379/0
   CRAWLMIND_LEASE_DURATION_SECONDS: ${CRAWLMIND_LEASE_DURATION_SECONDS:-90}
@@ -11,6 +11,9 @@ x-app-environment: &app-environment
   CRAWLMIND_OLLAMA_BASE_URL: ${CRAWLMIND_OLLAMA_BASE_URL:-http://127.0.0.1:11434}
   CRAWLMIND_OLLAMA_MODEL: ${CRAWLMIND_OLLAMA_MODEL:-qwen3:4b}
   CRAWLMIND_EMBEDDINGS_ENABLED: ${CRAWLMIND_EMBEDDINGS_ENABLED:-false}
+  CRAWLMIND_REGISTRATION_ENABLED: ${CRAWLMIND_REGISTRATION_ENABLED:-false}
+  CRAWLMIND_AUTH_ALLOWED_ORIGINS: ${CRAWLMIND_AUTH_ALLOWED_ORIGINS:-http://127.0.0.1:3000,http://localhost:3000}
+  CRAWLMIND_AUTH_SECURE_COOKIES: ${CRAWLMIND_AUTH_SECURE_COOKIES:-false}
 
 x-app-service: &app-service
   build:
@@ -74,13 +77,31 @@ services:
 
   api:
     <<: *app-service
-    command: ["uvicorn", "crawlmind.main:app", "--host", "0.0.0.0", "--port", "8000"]
-    ports: ["127.0.0.1:8000:8000"]
+    command: ["uvicorn", "crawlmind.main:app", "--host", "0.0.0.0", "--port", "8000", "--no-access-log", "--no-proxy-headers"]
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health/ready', timeout=2)"]
       interval: 10s
       timeout: 3s
       retries: 10
+    restart: unless-stopped
+
+  web:
+    build:
+      context: ./apps/web
+    environment:
+      CRAWLMIND_INTERNAL_API_URL: http://api:8000
+    ports: ["127.0.0.1:${CRAWLMIND_WEB_PORT:-3000}:3000"]
+    init: true
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: ["ALL"]
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/health').then(r=>{if(!r.ok) process.exit(1)}).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    depends_on:
+      api:
+        condition: service_healthy
     restart: unless-stopped
 
   worker:

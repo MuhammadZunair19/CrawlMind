@@ -12,6 +12,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from crawlmind.ai.admission import admit_job_ai
+from crawlmind.auth.ownership import admit_run, owner_enabled
 from crawlmind.config import Settings
 from crawlmind.database.models import (
     AttemptStatus,
@@ -127,6 +128,8 @@ class ExecutionCoordinator:
                         )
                     return existing, False
             await guard_job_verification(session, job.id)
+            if not await admit_run(session, job, self._settings):
+                raise ResourceConflictError("account cannot admit another execution")
             await admit_job_ai(session, version, self._settings)
             run = ScrapingRun(
                 job_id=job.id,
@@ -187,6 +190,13 @@ class ExecutionCoordinator:
                         return None
                     active.status = AttemptStatus.LOST.value
                     active.finished_at = now
+            job = await session.get(ScrapingJob, run.job_id)
+            if job is None or not await owner_enabled(session, job.owner_id):
+                run.status = RunStatus.CANCELLED.value
+                run.finished_at = now
+                run.active_attempt_id = None
+                await session.commit()
+                return None
             count = int(
                 await session.scalar(
                     select(func.count())

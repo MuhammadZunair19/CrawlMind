@@ -3,6 +3,7 @@
 import asyncio
 
 from crawlmind.ai.operations import OperationService
+from crawlmind.auth.service import prune_security_history
 from crawlmind.config import get_settings
 from crawlmind.database import Database
 from crawlmind.execution.recovery import reconcile_expired_leases
@@ -23,6 +24,8 @@ async def _with_database(operation: str) -> None:
             await reconcile_expired_leases(sessions, settings)
             await OperationService(sessions, settings).reconcile()
             await RecoveryService(sessions, settings).reconcile()
+            async with sessions() as session:
+                await prune_security_history(session, settings)
         elif operation == "heartbeat":
             async with sessions() as session:
                 await touch_worker(session, settings, worker_id=current_worker_id())

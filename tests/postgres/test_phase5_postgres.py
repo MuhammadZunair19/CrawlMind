@@ -133,7 +133,7 @@ async def state(sessions, attempt_id):
 
 
 async def test_manual_api_recovery_promotes_and_verifies_multi_record(
-    pg_sessions, postgres_url, catalog
+    pg_sessions, postgres_url, catalog, login_client
 ) -> None:
     url, fixture = catalog
     settings = settings_for(postgres_url)
@@ -158,6 +158,7 @@ async def test_manual_api_recovery_promotes_and_verifies_multi_record(
         async with httpx.AsyncClient(
             transport=httpx.ASGITransport(app=app), base_url="http://testserver"
         ) as client:
+            await login_client(client, legacy_job=job_id)
             assert (await client.get(f"/api/v1/jobs/{job_id}/recovery-policy")).json()[
                 "mode"
             ] == "suggest_only"
@@ -256,7 +257,8 @@ async def test_opt_in_automatic_promotion_and_guarded_rollback(
             assert result.status == "rolled_back" and job.current_version == 3
             rolled = await session.get(ScrapingJobVersion, result.rollback_job_version_id)
             assert rolled is not None and rolled.recovery_provenance["kind"] == "rollback"
-            assert rolled.extraction_schema == SCHEMA.model_dump(mode="json")
+            source = await session.get(ScrapingJobVersion, row.source_job_version_id)
+            assert source is not None and rolled.extraction_schema == source.extraction_schema
             assert await session.scalar(select(func.count()).select_from(RunRecordObservation)) == 4
             restored = await JobService(
                 session, settings, UrlSafetyPolicy.for_tests()
@@ -298,6 +300,7 @@ async def test_stale_approval_cancellation_and_lease_expiry(
             select(RecoveryCandidate).where(RecoveryCandidate.recovery_attempt_id == row.id)
         )
         assert candidate is not None
+        candidate_id = candidate.id
         await JobService(session, settings, UrlSafetyPolicy.for_tests()).update(
             job_id,
             JobPatch(
@@ -305,7 +308,7 @@ async def test_stale_approval_cancellation_and_lease_expiry(
             ),
         )
     with pytest.raises(ResourceConflictError, match="stale"):
-        await service.approve(row.id, candidate.id)
+        await service.approve(row.id, candidate_id)
     assert (await service.act(row.id, "cancel")).status == "cancelled"
     await service.execute(row.id, refreshed.generation)
     async with pg_sessions() as session:
@@ -424,7 +427,9 @@ async def test_recovery_outbox_real_celery_worker(pg_sessions, postgres_url, cat
         )
 
 
-async def test_policy_default_cooldown_and_retry(pg_sessions, postgres_url, catalog) -> None:
+async def test_policy_default_cooldown_and_retry(
+    pg_sessions, postgres_url, catalog, login_client
+) -> None:
     url, fixture = catalog
     settings = settings_for(postgres_url)
     context = ManualExecutionService(pg_sessions, settings, scraper_context)
@@ -439,6 +444,7 @@ async def test_policy_default_cooldown_and_retry(pg_sessions, postgres_url, cata
             transport=httpx.ASGITransport(app=create_app(settings, database=database)),
             base_url="http://testserver",
         ) as client:
+            await login_client(client, legacy_job=job_id)
             path = f"/api/v1/jobs/{job_id}/recovery-policy"
             assert (await client.get(path)).json()["mode"] == "disabled"
             response = await client.patch(path, json={"cooldown_seconds": 3600})

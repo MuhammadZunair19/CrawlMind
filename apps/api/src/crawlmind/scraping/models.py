@@ -30,6 +30,7 @@ class ExtractionField(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     name: str = Field(pattern=r"^[A-Za-z_][A-Za-z0-9_]{0,63}$")
+    description: str | None = Field(default=None, min_length=1, max_length=250)
     selector: str = Field(min_length=1, max_length=2000)
     selector_kind: SelectorKind = SelectorKind.CSS
     value_type: ValueType = ValueType.STRING

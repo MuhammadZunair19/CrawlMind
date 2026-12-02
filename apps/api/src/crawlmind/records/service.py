@@ -5,10 +5,12 @@ from datetime import datetime
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import Select, func, select
+from sqlalchemy import Select, Text, cast, func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.sql.elements import ColumnElement
 
+from crawlmind.auth.ownership import owned_jobs
 from crawlmind.database.models import ExtractedRecord, RunRecordObservation, utc_now
 from crawlmind.jobs.errors import ResourceNotFoundError
 from crawlmind.records.normalization import content_fingerprint, record_identity
@@ -119,6 +121,8 @@ class RecordService:
         sort: str,
         order: str,
         limit_override: int | None = None,
+        owner_id: UUID | None = None,
+        search: str | None = None,
     ) -> tuple[list[ExtractedRecord | RecordSnapshot], int]:
         statement: Select[Any]
         if run_id is None:
@@ -134,7 +138,12 @@ class RecordService:
             count_statement = count_statement.join(
                 RunRecordObservation, RunRecordObservation.record_id == ExtractedRecord.id
             )
-        conditions = []
+        conditions: list[ColumnElement[bool]] = []
+        if owner_id is not None:
+            conditions.append(ExtractedRecord.job_id.in_(owned_jobs(owner_id)))
+        if search:
+            values = RunRecordObservation.observed_data if run_id else ExtractedRecord.data
+            conditions.append(cast(values, Text).icontains(search, autoescape=True))
         if job_id is not None:
             conditions.append(ExtractedRecord.job_id == job_id)
         if run_id is not None:

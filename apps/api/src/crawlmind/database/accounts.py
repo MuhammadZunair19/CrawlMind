@@ -57,7 +57,9 @@ class SecurityAudit(Base):
     resource_id: Mapped[UUID | None]
     outcome: Mapped[str] = mapped_column(String(12))
     correlation_id: Mapped[str | None] = mapped_column(String(100))
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, index=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, index=True
+    )
 
 
 class RequestBucket(Base):

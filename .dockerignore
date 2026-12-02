@@ -1,0 +1,10 @@
+.git
+.venv
+.npm-cache
+.mypy_cache
+.pytest_cache
+.ruff_cache
+.env
+apps/web
+**/__pycache__
+test-results

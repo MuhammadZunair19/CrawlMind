@@ -7,6 +7,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from crawlmind.ai.admission import admit_job_ai
+from crawlmind.auth.ownership import admit_run, owned_runs
 from crawlmind.config import Settings
 from crawlmind.database.models import (
     DeadLetterTask,
@@ -38,9 +39,22 @@ class DeadLetterService:
         return item
 
     async def list(
-        self, page: int, page_size: int, status: str | None
+        self,
+        page: int,
+        page_size: int,
+        status: str | None,
+        *,
+        owner_id: UUID | None = None,
+        search: str | None = None,
     ) -> tuple[list[DeadLetterTask], int]:
         conditions = [] if status is None else [DeadLetterTask.status == status]
+        if owner_id is not None:
+            conditions.append(DeadLetterTask.run_id.in_(owned_runs(owner_id)))
+        if search:
+            conditions.append(
+                DeadLetterTask.error_code.icontains(search, autoescape=True)
+                | DeadLetterTask.failure_category.icontains(search, autoescape=True)
+            )
         statement = (
             select(DeadLetterTask)
             .where(*conditions)
@@ -80,6 +94,8 @@ class DeadLetterService:
         if job.archived_at is not None or not job.enabled:
             raise ResourceConflictError("scraping job is disabled or archived")
         await guard_job_verification(self._session, job.id)
+        if not await admit_run(self._session, job, self._settings):
+            raise ResourceConflictError("account cannot admit another execution")
         await self._policy.validate(str(version.configuration["target_url"]))
         await admit_job_ai(self._session, version, self._settings)
         run = ScrapingRun(

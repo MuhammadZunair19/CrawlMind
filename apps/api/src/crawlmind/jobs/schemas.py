@@ -7,6 +7,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, HttpUrl, field_validator, model_validator
 
+from crawlmind.recovery.schemas import RecoveryPolicy
 from crawlmind.scraping.models import ExtractionSchema, RenderMode
 
 
@@ -83,6 +84,7 @@ class JobCreate(BaseModel):
     enabled: bool = True
     configuration: JobExecutionConfiguration = Field(default_factory=JobExecutionConfiguration)
     extraction_schema: ExtractionSchema
+    recovery_policy: RecoveryPolicy | None = None
 
     @field_validator("name")
     @classmethod
@@ -137,6 +139,7 @@ class JobPatch(BaseModel):
     enabled: bool | None = None
     configuration: JobExecutionConfiguration | None = None
     extraction_schema: ExtractionSchema | None = None
+    recovery_policy: RecoveryPolicy | None = None
 
     @field_validator("name")
     @classmethod
@@ -174,6 +177,13 @@ class JobResponse(BaseModel):
     created_at: datetime
     updated_at: datetime
     archived_at: datetime | None
+    latest_run_id: UUID | None = None
+    latest_run_status: str | None = None
+    last_execution_at: datetime | None = None
+    record_count: int | None = None
+    recovery_mode: str | None = None
+    render_mode: str | None = None
+    extraction_strategy: str | None = None
 
 
 class RunResponse(BaseModel):
@@ -182,6 +192,7 @@ class RunResponse(BaseModel):
     id: UUID
     job_id: UUID
     job_version_id: UUID
+    configuration_version: int | None = None
     status: str
     trigger_type: str
     started_at: datetime | None

@@ -8,6 +8,7 @@ from sqlalchemy import Select, func, select
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from crawlmind.auth.ownership import lock_active_owner
 from crawlmind.config import Settings
 from crawlmind.database.models import ScrapingJob, ScrapingJobVersion, utc_now
 from crawlmind.jobs.errors import (
@@ -19,7 +20,7 @@ from crawlmind.jobs.schemas import JobCreate, JobExecutionConfiguration, JobPatc
 from crawlmind.records.normalization import content_fingerprint
 from crawlmind.recovery.dom import candidate_safe
 from crawlmind.recovery.repository import append_version, guard_job_verification
-from crawlmind.recovery.schemas import CandidateField
+from crawlmind.recovery.schemas import CandidateField, PolicyMode, RecoveryPolicy
 from crawlmind.scraping.models import ExtractionSchema, SelectorKind
 from crawlmind.scraping.security import UrlSafetyPolicy
 
@@ -37,8 +38,24 @@ def version_payload(
             config_data.pop(key)
     config_data["target_url"] = target_url
     schema_data = extraction_schema.model_dump(mode="json")
+    for field in schema_data["fields"]:
+        if field["description"] is None:
+            field.pop("description")
     digest = content_fingerprint({"configuration": config_data, "extraction_schema": schema_data})
     return config_data, schema_data, digest
+
+
+def validate_recovery_policy(
+    settings: Settings, policy: RecoveryPolicy, strategy: str, field_count: int
+) -> None:
+    if policy.mode == PolicyMode.DISABLED:
+        return
+    if strategy != "deterministic" or field_count > 20:
+        raise JobConfigurationError(
+            "recovery requires a deterministic schema with at most 20 fields"
+        )
+    if settings.broker_url is None:
+        raise JobConfigurationError("recovery requires the task broker")
 
 
 class JobService:
@@ -49,6 +66,13 @@ class JobService:
 
     async def _validate_configuration(self, payload: JobCreate) -> None:
         config = payload.configuration
+        if payload.recovery_policy is not None:
+            validate_recovery_policy(
+                self._settings,
+                payload.recovery_policy,
+                config.extraction_strategy,
+                len(payload.extraction_schema.fields),
+            )
         if config.record_container is not None and (
             config.extraction_strategy != "deterministic"
             or not config.identity_fields
@@ -87,13 +111,26 @@ class JobService:
         ):
             raise JobConfigurationError("target URL is outside the job destination allowlist")
 
-    async def create(self, payload: JobCreate) -> ScrapingJob:
+    async def create(self, payload: JobCreate, *, owner_id: UUID | None = None) -> ScrapingJob:
         await self._validate_configuration(payload)
         target_url = str(payload.target_url)
         config, schema, digest = version_payload(
             target_url, payload.configuration, payload.extraction_schema
         )
+        if owner_id is not None:
+            await lock_active_owner(self._session, owner_id)
+            count = await self._session.scalar(
+                select(func.count())
+                .select_from(ScrapingJob)
+                .where(ScrapingJob.owner_id == owner_id, ScrapingJob.archived_at.is_(None))
+            )
+            if int(count or 0) >= self._settings.max_jobs_per_user:
+                raise ResourceConflictError("job limit reached for this account")
         job = ScrapingJob(
+            owner_id=owner_id,
+            recovery_policy=payload.recovery_policy.model_dump(mode="json")
+            if payload.recovery_policy
+            else None,
             name=payload.name.strip(),
             description=payload.description,
             target_url=target_url,
@@ -140,10 +177,19 @@ class JobService:
         archived: bool | None,
         sort: str,
         order: str,
+        owner_id: UUID | None = None,
+        search: str | None = None,
     ) -> tuple[list[ScrapingJob], int]:
         statement: Select[tuple[ScrapingJob]] = select(ScrapingJob)
         count_statement = select(func.count()).select_from(ScrapingJob)
         conditions = []
+        if owner_id is not None:
+            conditions.append(ScrapingJob.owner_id == owner_id)
+        if search:
+            conditions.append(
+                ScrapingJob.name.icontains(search, autoescape=True)
+                | ScrapingJob.target_url.icontains(search, autoescape=True)
+            )
         if enabled is not None:
             conditions.append(ScrapingJob.enabled == enabled)
         if archived is not None:
@@ -181,12 +227,10 @@ class JobService:
         return version
 
     async def update(self, job_id: UUID, patch: JobPatch) -> ScrapingJob:
-        job = await self._session.scalar(
-            select(ScrapingJob).where(ScrapingJob.id == job_id).with_for_update()
-        )
-        if job is None or job.archived_at is not None:
-            raise ResourceNotFoundError("active scraping job was not found")
+        job = await self.get(job_id, include_archived=False)
         current = await self.current_version(job)
+        original_version, original_updated_at = job.current_version, job.updated_at
+        original_hash = current.configuration_hash
         current_config_data = dict(current.configuration)
         current_target = str(current_config_data.pop("target_url"))
         configuration = JobExecutionConfiguration.model_validate(current_config_data)
@@ -203,10 +247,26 @@ class JobService:
             enabled=patch.enabled if patch.enabled is not None else job.enabled,
             configuration=configuration,
             extraction_schema=extraction,
+            recovery_policy=patch.recovery_policy
+            or (
+                RecoveryPolicy.model_validate(job.recovery_policy) if job.recovery_policy else None
+            ),
         )
+        await self._session.rollback()
         await self._validate_configuration(validation)
         config, schema, digest = version_payload(target_url, configuration, extraction)
-        execution_changed = digest != current.configuration_hash
+        locked_job = await self._session.get(ScrapingJob, job_id, with_for_update=True)
+        if (
+            locked_job is None
+            or locked_job.archived_at is not None
+            or locked_job.current_version != original_version
+            or locked_job.updated_at != original_updated_at
+        ):
+            raise ResourceConflictError("job changed before update")
+        job = locked_job
+        execution_changed = digest != original_hash
+        if patch.recovery_policy is not None:
+            job.recovery_policy = patch.recovery_policy.model_dump(mode="json")
         if patch.name is not None:
             job.name = patch.name.strip()
         if "description" in patch.model_fields_set:

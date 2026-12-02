@@ -9,6 +9,7 @@ from fastapi.responses import JSONResponse
 from sqlalchemy.exc import SQLAlchemyError
 
 from crawlmind.ai.provider import AIError
+from crawlmind.auth.security import SecurityError
 from crawlmind.database.core import DatabaseNotConfiguredError
 from crawlmind.jobs.errors import (
     JobConfigurationError,
@@ -36,6 +37,10 @@ def error_response(status: int, code: str, message: str) -> JSONResponse:
 
 
 def install_error_handlers(app: FastAPI) -> None:
+    @app.exception_handler(SecurityError)
+    async def security_error_handler(_request: Request, exc: SecurityError) -> JSONResponse:
+        return error_response(exc.status, exc.code, str(exc))
+
     @app.exception_handler(AIError)
     async def ai_error_handler(_request: Request, exc: AIError) -> JSONResponse:
         status = {

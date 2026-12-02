@@ -22,14 +22,16 @@ CrawlMind is a self-hosted, security-first web scraping and workflow automation 
 - Optional Ollama schema and selector proposals, evidence-grounded AI and hybrid extraction, and an isolated AI queue.
 - Optional offline Sentence Transformers embeddings, pgvector cosine search, and advisory duplicate suggestions.
 - Opt-in selector recovery with contextual DOM fingerprints, approval, independent verification, and versioned rollback.
+- Next.js workspace with Argon2id accounts, opaque browser sessions, resource ownership, and administrator-only infrastructure and audit views.
 
-Architecture and security decisions are documented in [Phase 1](docs/architecture/phase-1.md), [Phase 2](docs/architecture/phase-2.md), [Phase 3](docs/architecture/phase-3.md), [Phase 4](docs/architecture/phase-4.md), and [Phase 5](docs/architecture/phase-5.md).
+Architecture and security decisions are documented in [Phase 1](docs/architecture/phase-1.md), [Phase 2](docs/architecture/phase-2.md), [Phase 3](docs/architecture/phase-3.md), [Phase 4](docs/architecture/phase-4.md), [Phase 5](docs/architecture/phase-5.md), and [Phase 6](docs/architecture/phase-6.md).
 
 ## Architecture
 
 ```mermaid
 flowchart LR
-  Client --> API[FastAPI on loopback]
+  Client --> Web[Next.js on loopback]
+  Web --> API[FastAPI and ownership checks]
   API --> Jobs[Job/version service]
   API --> DB[(PostgreSQL + outbox)]
   Outbox[Outbox dispatcher] --> DB
@@ -45,7 +47,7 @@ flowchart LR
   DB --> Export[Bounded CSV / JSON]
 ```
 
-The API is an unauthenticated trusted-local application until Phase 6. Do not bind it to a public interface or place it on an untrusted network.
+The Compose browser entry point is `http://127.0.0.1:3000`. Public registration defaults to disabled. The operator creates the initial administrator, and legacy resources need explicit assignment. [Authentication and HTTPS](docs/security/authentication.md) · [Authorization and legacy ownership](docs/security/authorization.md)
 
 ## Technology versions
 
@@ -53,7 +55,7 @@ Direct Python dependencies are pinned in `pyproject.toml`, including Python 3.12
 
 ## Windows development
 
-Requirements: Python 3.12 and Docker Desktop for distributed execution. Native Windows prefork workers are unsupported; run workers in the Linux Compose containers. A `--pool=solo --concurrency=1` native worker is debugging-only and lacks production parallelism and hard-time-limit isolation.
+Use Python 3.12, Node 24, and Docker Desktop. Run production worker processes in the Linux Compose containers. A native `--pool=solo --concurrency=1` worker is intended for debugging. [Frontend setup](docs/development/frontend-setup.md)
 
 ```powershell
 python -m venv .venv
@@ -69,7 +71,7 @@ For a standalone PostgreSQL installation, set a local asyncpg URL and migrate:
 ```powershell
 $env:CRAWLMIND_DATABASE_URL = "postgresql+asyncpg://crawlmind:password@127.0.0.1:5432/crawlmind"
 alembic upgrade head
-uvicorn crawlmind.main:app --host 127.0.0.1 --port 8000 --reload
+uvicorn crawlmind.main:app --host 127.0.0.1 --port 8000 --reload --no-access-log --no-proxy-headers
 ```
 
 Open [http://127.0.0.1:8000/docs](http://127.0.0.1:8000/docs). Liveness remains available during a database outage; readiness returns HTTP 503.
@@ -81,14 +83,15 @@ Set a non-default password in `.env`, then start the complete automation stack:
 ```powershell
 Copy-Item .env.example .env
 docker compose up --build --wait
-Invoke-RestMethod http://127.0.0.1:8000/api/v1/health/ready
+docker compose exec api python -m crawlmind.auth.cli create-admin --email operator@example.com --name "Local operator"
+Invoke-RestMethod http://127.0.0.1:3000/api/health
 docker compose up -d --scale worker=3
 docker compose logs -f worker
 docker compose logs -f beat
 docker compose ps
 ```
 
-PostgreSQL and Valkey are not published to the host. A one-shot migration service runs `alembic upgrade head`; API startup then depends on its success. Only the API binds to `127.0.0.1:8000`. PostgreSQL and Valkey use separate persistent volumes.
+The web service binds to `127.0.0.1:3000`, with the API, PostgreSQL, and Valkey inside Compose. A one-shot migration service runs `alembic upgrade head` before the API starts. Sign in through the browser after bootstrapping the operator. PostgreSQL and Valkey use separate persistent volumes. [Verified fixtures and local walkthrough](docs/development/demo-guide.md)
 
 Create a database backup inside the container and copy it out:
 
@@ -114,7 +117,19 @@ The application never uses `create_all` and never performs automatic downgrades.
 
 ## API example
 
-Create a job:
+Sign in to the local Compose instance before issuing account-scoped API requests. Preserve the returned session and send the CSRF token on writes.
+
+```powershell
+$origin = 'http://127.0.0.1:3000'
+$credential = Get-Credential -Message 'CrawlMind account'
+$login = @{ email = $credential.UserName; password = $credential.GetNetworkCredential().Password } | ConvertTo-Json
+Invoke-RestMethod -Method Post "$origin/api/v1/auth/login" -SessionVariable crawlSession `
+  -Headers @{ Origin = $origin } -ContentType application/json -Body $login | Out-Null
+Remove-Variable login, credential
+$writeHeaders = @{ Origin = $origin; 'X-CSRF-Token' = $crawlSession.Cookies.GetCookies([uri]$origin)['crawlmind_csrf'].Value }
+```
+
+Create a job.
 
 ```powershell
 $body = @{
@@ -137,10 +152,10 @@ $body = @{
     )
   }
 } | ConvertTo-Json -Depth 10
-$job = Invoke-RestMethod -Method Post -Uri http://127.0.0.1:8000/api/v1/jobs -ContentType application/json -Body $body
-$submission = Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:8000/api/v1/jobs/$($job.id)/enqueue" -Headers @{"Idempotency-Key"="products-2026-11-24"}
-Invoke-RestMethod "http://127.0.0.1:8000$($submission.status_url)"
-Invoke-RestMethod "http://127.0.0.1:8000/api/v1/runs/$($submission.run_id)/records"
+$job = Invoke-RestMethod -Method Post "$origin/api/v1/jobs" -WebSession $crawlSession -Headers $writeHeaders -ContentType application/json -Body $body
+$submission = Invoke-RestMethod -Method Post "$origin/api/v1/jobs/$($job.id)/enqueue" -WebSession $crawlSession -Headers ($writeHeaders + @{'Idempotency-Key' = [guid]::NewGuid().ToString()})
+Invoke-RestMethod "$origin$($submission.status_url)" -WebSession $crawlSession
+Invoke-RestMethod "$origin/api/v1/runs/$($submission.run_id)/records" -WebSession $crawlSession
 ```
 
 The recommended endpoint is `POST /jobs/{id}/enqueue`, which returns HTTP 202. Reusing an idempotency key with the same immutable version returns the existing run; conflicting reuse returns HTTP 409. `POST /jobs/{id}/run` remains a bounded synchronous compatibility endpoint and uses the same attempt/lease/fencing coordinator.
@@ -156,14 +171,14 @@ $schedule = @{
   overlap_policy = "skip"
   misfire_policy = "coalesce"
 } | ConvertTo-Json
-Invoke-RestMethod -Method Post -Uri http://127.0.0.1:8000/api/v1/schedules -ContentType application/json -Body $schedule
+Invoke-RestMethod -Method Post "$origin/api/v1/schedules" -WebSession $crawlSession -Headers $writeHeaders -ContentType application/json -Body $schedule
 ```
 
 Exports use persisted data:
 
 ```powershell
-Invoke-WebRequest "http://127.0.0.1:8000/api/v1/records/export?format=csv&job_id=$($job.id)" -OutFile records.csv
-Invoke-WebRequest "http://127.0.0.1:8000/api/v1/records/export?format=json&job_id=$($job.id)" -OutFile records.json
+Invoke-WebRequest "$origin/api/v1/records/export?format=csv&job_id=$($job.id)" -WebSession $crawlSession -OutFile records.csv
+Invoke-WebRequest "$origin/api/v1/records/export?format=json&job_id=$($job.id)" -WebSession $crawlSession -OutFile records.json
 ```
 
 `DELETE /api/v1/jobs/{id}` archives and disables a job. It does not delete versions, runs, records, or observations.

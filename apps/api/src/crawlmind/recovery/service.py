@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from crawlmind.ai.ollama import OllamaProvider
 from crawlmind.ai.operations import inference_slot, run_cancellable
 from crawlmind.ai.provider import AIError
+from crawlmind.auth.ownership import admit_run, owner_enabled
 from crawlmind.config import Settings
 from crawlmind.database.models import (
     RECOVERY_ACTIVE,
@@ -137,6 +138,7 @@ class RecoveryService:
             job is None
             or job.archived_at is not None
             or not job.enabled
+            or not await owner_enabled(session, job.owner_id)
             or job.current_version != source.version_number
             or RecoveryPolicy.model_validate(job.recovery_policy or {})
             != RecoveryPolicy.model_validate(row.recovery_policy)
@@ -600,6 +602,8 @@ class RecoveryService:
             is not None
         ):
             raise ResourceConflictError("the job has an active run")
+        if not await admit_run(session, job, self.settings):
+            raise ResourceConflictError("account cannot admit a verification run")
         if not self._owns(row, row.generation):
             raise ResourceConflictError("recovery generation has expired")
         config = dict(source.configuration)

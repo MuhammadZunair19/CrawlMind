@@ -313,7 +313,7 @@ async def test_concurrent_record_upsert_is_unique(
 
 
 async def test_rest_api_pagination_execution_records_and_exports(
-    pg_sessions: async_sessionmaker[AsyncSession], postgres_url: str
+    pg_sessions: async_sessionmaker[AsyncSession], postgres_url: str, login_client
 ) -> None:
     app_settings = settings(postgres_url)
     database = Database(app_settings)
@@ -328,6 +328,7 @@ async def test_rest_api_pagination_execution_records_and_exports(
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=app), base_url="http://test"
     ) as client:
+        await login_client(client)
         created = await client.post("/api/v1/jobs", json=payload)
         assert created.status_code == 201, created.text
         job_id = created.json()["id"]

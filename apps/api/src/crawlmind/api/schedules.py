@@ -6,14 +6,21 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Query, Request, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from crawlmind.api.access import request_actor
 from crawlmind.api.dependencies import get_session
+from crawlmind.auth.ownership import assert_owner, owned_jobs
+from crawlmind.database.models import ScrapingJob, utc_now
+from crawlmind.jobs.errors import JobConfigurationError
 from crawlmind.scheduling.schemas import (
     OccurrencePage,
     OccurrenceResponse,
     ScheduleCreate,
     SchedulePage,
     SchedulePatch,
+    SchedulePreview,
+    SchedulePreviewResponse,
     ScheduleResponse,
+    next_cron_time,
 )
 from crawlmind.scheduling.service import ScheduleService
 
@@ -25,11 +32,27 @@ def service(request: Request, session: AsyncSession) -> ScheduleService:
     return ScheduleService(session, request.app.state.settings)
 
 
+@router.post("/preview")
+async def preview_schedule(payload: SchedulePreview, request: Request) -> SchedulePreviewResponse:
+    first = next_cron_time(payload.cron_expression, payload.timezone, utc_now())
+    second = next_cron_time(payload.cron_expression, payload.timezone, first)
+    if (
+        second - first
+    ).total_seconds() < request.app.state.settings.minimum_schedule_interval_seconds:
+        raise JobConfigurationError("schedule interval is shorter than the configured minimum")
+    return SchedulePreviewResponse(next_run_at=first, following_run_at=second)
+
+
 @router.post("", response_model=ScheduleResponse, status_code=status.HTTP_201_CREATED)
 async def create_schedule(
     payload: ScheduleCreate, request: Request, session: Session
 ) -> ScheduleResponse:
-    return ScheduleResponse.model_validate(await service(request, session).create(payload))
+    owner = request_actor(request).user.id
+    await assert_owner(session, owned_jobs(owner).where(ScrapingJob.id == payload.job_id))
+    try:
+        return ScheduleResponse.model_validate(await service(request, session).create(payload))
+    except ValueError as exc:
+        raise JobConfigurationError(str(exc)) from exc
 
 
 @router.get("", response_model=SchedulePage)
@@ -40,7 +63,9 @@ async def list_schedules(
     page_size: Annotated[int, Query(ge=1, le=200)] = 50,
     job_id: UUID | None = None,
 ) -> SchedulePage:
-    items, total = await service(request, session).list(page, page_size, job_id)
+    items, total = await service(request, session).list(
+        page, page_size, job_id, owner_id=request_actor(request).user.id
+    )
     return SchedulePage(
         items=[ScheduleResponse.model_validate(item) for item in items],
         page=page,
@@ -58,9 +83,12 @@ async def get_schedule(schedule_id: UUID, request: Request, session: Session) ->
 async def update_schedule(
     schedule_id: UUID, payload: SchedulePatch, request: Request, session: Session
 ) -> ScheduleResponse:
-    return ScheduleResponse.model_validate(
-        await service(request, session).update(schedule_id, payload)
-    )
+    try:
+        return ScheduleResponse.model_validate(
+            await service(request, session).update(schedule_id, payload)
+        )
+    except ValueError as exc:
+        raise JobConfigurationError(str(exc)) from exc
 
 
 @router.delete("/{schedule_id}", status_code=status.HTTP_204_NO_CONTENT)

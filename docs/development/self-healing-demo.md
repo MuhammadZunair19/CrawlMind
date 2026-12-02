@@ -13,19 +13,19 @@ docker compose --profile test stop postgres-test valkey-test
 
 The lifecycle test runs A, switches to B, and observes a failed run. It reviews the two-record candidate, approves it, and runs verification under a new immutable version. The automatic-promotion test uses two distinct catalog pages. Its failure variant removes the required price before verification and checks that a third version restores the prior configuration. Additional cases cover stale approval, duplicate delivery, interruption, genuine missing data, dynamic rendering, malicious page content, and a local AI outage.
 
-On a trusted API instance with a permitted destination, configure the job with deterministic extraction and `configuration.record_container` plus stable `identity_fields` for repeated records. Enable review and execute a successful run before reproducing the site change.
+On an authenticated workspace with a permitted destination, configure the job with deterministic extraction and `configuration.record_container` plus stable `identity_fields` for repeated records. Enable review and execute a successful run before reproducing the site change. Initialize the session and write headers as in the [authenticated API example](../../README.md#api-example).
 
 ```powershell
-$api = 'http://127.0.0.1:8000/api/v1'
+$api = "$origin/api/v1"
 $policy = @{mode = 'suggest_only'; allow_ai = $false} | ConvertTo-Json
-Invoke-RestMethod -Method Patch "$api/jobs/$jobId/recovery-policy" -ContentType application/json -Body $policy
-$attempt = Invoke-RestMethod -Method Post "$api/runs/$failedRunId/recover"
-$details = Invoke-RestMethod "$api/recovery-attempts/$($attempt.attempt_id)"
-$candidates = Invoke-RestMethod "$api/recovery-attempts/$($attempt.attempt_id)/candidates"
+Invoke-RestMethod -Method Patch "$api/jobs/$jobId/recovery-policy" -WebSession $crawlSession -Headers $writeHeaders -ContentType application/json -Body $policy
+$attempt = Invoke-RestMethod -Method Post "$api/runs/$failedRunId/recover" -WebSession $crawlSession -Headers $writeHeaders
+$details = Invoke-RestMethod "$api/recovery-attempts/$($attempt.attempt_id)" -WebSession $crawlSession
+$candidates = Invoke-RestMethod "$api/recovery-attempts/$($attempt.attempt_id)/candidates" -WebSession $crawlSession
 # After checking the evidence, set $candidateId to the explicitly chosen candidate.
 $approval = @{candidate_id = $candidateId} | ConvertTo-Json
-Invoke-RestMethod -Method Post "$api/recovery-attempts/$($attempt.attempt_id)/approve" -ContentType application/json -Body $approval
-Invoke-RestMethod "$api/recovery-attempts/$($attempt.attempt_id)/events"
+Invoke-RestMethod -Method Post "$api/recovery-attempts/$($attempt.attempt_id)/approve" -WebSession $crawlSession -Headers $writeHeaders -ContentType application/json -Body $approval
+Invoke-RestMethod "$api/recovery-attempts/$($attempt.attempt_id)/events" -WebSession $crawlSession
 ```
 
 Poll the attempt until `awaiting_approval` before reviewing candidates. `verifying` reflects a version change and an independent run in progress. `recovered` means that run passed contextual validation. For guarded manual restore, post `{"expected_current_version":3}` to `/jobs/{job_id}/versions/1/restore`. The endpoint appends a new version and leaves observations intact.

@@ -10,7 +10,9 @@ from sqlalchemy import Integer, func, select
 from sqlalchemy import cast as sql_cast
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from crawlmind.api.access import request_actor
 from crawlmind.api.dependencies import get_session
+from crawlmind.auth.ownership import owned_jobs
 from crawlmind.config import Settings
 from crawlmind.database.models import (
     RecoveryAttempt,
@@ -23,7 +25,7 @@ from crawlmind.database.models import (
 )
 from crawlmind.jobs.errors import JobConfigurationError, ResourceNotFoundError
 from crawlmind.jobs.schemas import JobVersionResponse
-from crawlmind.jobs.service import JobService
+from crawlmind.jobs.service import JobService, validate_recovery_policy
 from crawlmind.recovery.schemas import Diagnostic, PolicyMode, RecoveryPolicy, SelectorPlan
 from crawlmind.recovery.service import RecoveryService
 
@@ -180,16 +182,14 @@ async def patch_policy(
                 ScrapingJobVersion.version_number == job.current_version,
             )
         )
-        if (
-            current is None
-            or current.configuration.get("extraction_strategy", "deterministic") != "deterministic"
-            or len(current.extraction_schema.get("fields", [])) > 20
-        ):
-            raise JobConfigurationError(
-                "recovery requires a deterministic schema with at most 20 fields"
-            )
-        if settings.broker_url is None:
-            raise JobConfigurationError("recovery requires the task broker")
+        if current is None:
+            raise JobConfigurationError("job configuration version is missing")
+        validate_recovery_policy(
+            settings,
+            policy,
+            current.configuration.get("extraction_strategy", "deterministic"),
+            len(current.extraction_schema.get("fields", [])),
+        )
     job.recovery_policy = policy.model_dump(mode="json")
     job.updated_at = utc_now()
     await session.commit()
@@ -203,8 +203,10 @@ async def recover(run_id: UUID, request: Request) -> StatusLink:
 
 @router.get("/recovery-attempts")
 async def list_attempts(
+    request: Request,
     session: Session,
     job_id: UUID | None = None,
+    original_run_id: UUID | None = None,
     status: Literal[
         "queued",
         "analyzing",
@@ -222,9 +224,13 @@ async def list_attempts(
     limit: Annotated[int, Query(ge=1, le=100)] = 20,
     offset: Annotated[int, Query(ge=0, le=100000)] = 0,
 ) -> RecoveryPage:
-    query = select(RecoveryAttempt)
+    query = select(RecoveryAttempt).where(
+        RecoveryAttempt.job_id.in_(owned_jobs(request_actor(request).user.id))
+    )
     if job_id is not None:
         query = query.where(RecoveryAttempt.job_id == job_id)
+    if original_run_id is not None:
+        query = query.where(RecoveryAttempt.original_run_id == original_run_id)
     if status is not None:
         query = query.where(RecoveryAttempt.status == status)
     rows = await session.scalars(
@@ -327,9 +333,11 @@ async def restore(
 
 @router.get("/recovery/metrics")
 async def metrics(
-    session: Session, days: Annotated[int, Query(ge=1, le=90)] = 7
+    request: Request, session: Session, days: Annotated[int, Query(ge=1, le=90)] = 7
 ) -> RecoveryMetrics:
     since = utc_now() - timedelta(days=days)
+    jobs = owned_jobs(request_actor(request).user.id)
+    attempts = RecoveryAttempt.job_id.in_(jobs)
     counts = {
         status: count
         for status, count in (
@@ -338,7 +346,7 @@ async def metrics(
                     RecoveryAttempt.status,
                     func.count(),
                 )
-                .where(RecoveryAttempt.created_at >= since)
+                .where(attempts, RecoveryAttempt.created_at >= since)
                 .group_by(RecoveryAttempt.status)
             )
         ).all()
@@ -351,6 +359,7 @@ async def metrics(
                 func.count().filter(eligible.is_(False)),
             ).where(
                 ScrapingRun.finished_at >= since,
+                ScrapingRun.job_id.in_(jobs),
                 ScrapingRun.status.in_(("failed", "partially_succeeded")),
             )
         )
@@ -391,13 +400,16 @@ async def metrics(
             .outerjoin(
                 RecoveryCandidate, RecoveryCandidate.id == RecoveryAttempt.selected_candidate_id
             )
-            .where(RecoveryAttempt.created_at >= since)
+            .where(attempts, RecoveryAttempt.created_at >= since)
         )
     ).one()
     validated_candidates = await session.scalar(
         select(func.count())
         .select_from(RecoveryCandidate)
-        .where(RecoveryCandidate.created_at >= since)
+        .where(
+            RecoveryCandidate.created_at >= since,
+            RecoveryCandidate.recovery_attempt_id.in_(select(RecoveryAttempt.id).where(attempts)),
+        )
     )
     terminal = sum(
         counts.get(status, 0)

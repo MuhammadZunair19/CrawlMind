@@ -59,4 +59,37 @@ jobs:
       - run: python -m crawlmind.recovery.evaluation --dataset tests/fixtures/phase5/held_out.json
       - run: docker compose config --quiet
       - run: docker compose --profile ai-host config --quiet
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: apps/web/package-lock.json
+      - run: alembic upgrade head
+        env:
+          CRAWLMIND_DATABASE_URL: postgresql+asyncpg://crawlmind_test:crawlmind-test-only@127.0.0.1:5432/crawlmind_test
+      - working-directory: apps/web
+        run: |
+          npm ci
+          npm run api:check
+          npm run lint
+          npm run typecheck
+          npm run test
+          npm run build
+          npx playwright install --with-deps chromium
+          npm run e2e
+
+  compose:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker compose config --quiet
+      - run: docker compose -p crawlmind-ci-smoke build
+      - run: docker compose -p crawlmind-ci-smoke up -d --wait
+      - run: |
+          curl --fail http://127.0.0.1:3000/api/health
+          curl --fail http://127.0.0.1:3000/api/v1/health/ready
+          test "$(curl --silent --output /dev/null --write-out '%{http_code}' http://127.0.0.1:3000/api/v1/jobs)" = 401
+      - if: always()
+        run: docker compose -p crawlmind-ci-smoke down --volumes
 

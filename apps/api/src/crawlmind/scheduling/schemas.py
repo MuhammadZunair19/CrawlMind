@@ -86,6 +86,23 @@ class SchedulePatch(BaseModel):
         return self
 
 
+class SchedulePreview(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    cron_expression: str = Field(min_length=5, max_length=100)
+    timezone: str = Field(default="UTC", min_length=1, max_length=100)
+
+    @model_validator(mode="after")
+    def validate_values(self) -> "SchedulePreview":
+        self.cron_expression = ScheduleCreate.valid_cron(self.cron_expression)
+        self.timezone = ScheduleCreate.valid_timezone(self.timezone)
+        return self
+
+
+class SchedulePreviewResponse(BaseModel):
+    next_run_at: datetime
+    following_run_at: datetime
+
+
 class ScheduleResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 

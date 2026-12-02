@@ -140,10 +140,15 @@ class Settings(BaseSettings):
                 or parsed.path
                 or (
                     parsed.scheme == "http"
-                    and (self.auth_secure_cookies or parsed.hostname not in {"localhost", "127.0.0.1", "::1"})
+                    and (
+                        self.auth_secure_cookies
+                        or parsed.hostname not in {"localhost", "127.0.0.1", "::1"}
+                    )
                 )
             ):
-                raise ValueError("browser origins must be exact HTTPS origins or loopback development origins")
+                raise ValueError(
+                    "browser origins must be exact HTTPS origins or loopback development origins"
+                )
         if self.heartbeat_interval_seconds >= self.lease_duration_seconds:
             raise ValueError("heartbeat interval must be shorter than lease duration")
         if self.task_soft_time_limit_seconds >= self.task_time_limit_seconds:
@@ -168,7 +173,9 @@ class Settings(BaseSettings):
 
     @property
     def browser_origins(self) -> frozenset[str]:
-        return frozenset(value.strip() for value in self.auth_allowed_origins.split(",") if value.strip())
+        return frozenset(
+            value.strip() for value in self.auth_allowed_origins.split(",") if value.strip()
+        )
 
     @property
     def allowed_hosts(self) -> frozenset[str]:

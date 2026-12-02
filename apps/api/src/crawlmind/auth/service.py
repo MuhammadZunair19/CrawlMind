@@ -50,7 +50,9 @@ async def issue_session(
     if previous_token:
         await session.execute(
             update(UserSession)
-            .where(UserSession.token_hash == digest(previous_token), UserSession.revoked_at.is_(None))
+            .where(
+                UserSession.token_hash == digest(previous_token), UserSession.revoked_at.is_(None)
+            )
             .values(revoked_at=utc_now())
         )
     now = utc_now()
@@ -64,11 +66,15 @@ async def issue_session(
         .order_by(UserSession.created_at.desc(), UserSession.id)
         .offset(14)
     )
-    await session.execute(update(UserSession).where(UserSession.id.in_(excess)).values(revoked_at=now))
+    await session.execute(
+        update(UserSession).where(UserSession.id.in_(excess)).values(revoked_at=now)
+    )
     token = new_token()
     session.add(
         UserSession(
-            user_id=user_id, token_hash=digest(token), expires_at=now + timedelta(hours=settings.auth_session_hours)
+            user_id=user_id,
+            token_hash=digest(token),
+            expires_at=now + timedelta(hours=settings.auth_session_hours),
         )
     )
     return token
@@ -94,8 +100,12 @@ async def change_account(
     active = patch.is_active if patch.is_active is not None else user.is_active
     if user.role == "admin" and user.is_active and (role != "admin" or not active):
         remaining = await session.scalar(
-            select(func.count()).select_from(UserAccount).where(
-                UserAccount.role == "admin", UserAccount.is_active.is_(True), UserAccount.id != user_id
+            select(func.count())
+            .select_from(UserAccount)
+            .where(
+                UserAccount.role == "admin",
+                UserAccount.is_active.is_(True),
+                UserAccount.id != user_id,
             )
         )
         if not remaining:
@@ -115,7 +125,10 @@ async def change_account(
 async def prune_security_history(session: AsyncSession, settings: Settings) -> None:
     now = utc_now()
     for model, condition in (
-        (SecurityAudit, SecurityAudit.created_at < now - timedelta(days=settings.auth_audit_retention_days)),
+        (
+            SecurityAudit,
+            SecurityAudit.created_at < now - timedelta(days=settings.auth_audit_retention_days),
+        ),
         (UserSession, UserSession.expires_at < now - timedelta(days=7)),
     ):
         ids = select(model.id).where(condition).limit(settings.outbox_batch_size)

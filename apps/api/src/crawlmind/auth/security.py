@@ -46,18 +46,19 @@ def validate_password(password: str, minimum: int) -> None:
         raise SecurityError(422, "invalid_password", f"Use between {minimum} and 256 characters")
 
 
+@lru_cache(maxsize=1)
+def _unmatched_hash() -> str:
+    return PasswordHasher(time_cost=3, memory_cost=65536, parallelism=2).hash(new_token())
+
+
 class Passwords:
     def __init__(self) -> None:
         self._hasher = PasswordHasher(time_cost=3, memory_cost=65536, parallelism=2)
         self._capacity = CapacityLimiter(2)
 
-    @lru_cache(maxsize=1)
-    def _unmatched(self) -> str:
-        return self._hasher.hash(new_token())
-
     def _verify(self, expected: str | None, submitted: str) -> bool:
         try:
-            matches = self._hasher.verify(expected or self._unmatched(), submitted)
+            matches = self._hasher.verify(expected or _unmatched_hash(), submitted)
         except (InvalidHashError, VerificationError):
             return False
         return expected is not None and matches
@@ -69,9 +70,7 @@ class Passwords:
         return await to_thread.run_sync(self._verify, expected, submitted, limiter=self._capacity)
 
 
-async def reserve(
-    session: AsyncSession, name: str, subject: str, limit: int, seconds: int
-) -> bool:
+async def reserve(session: AsyncSession, name: str, subject: str, limit: int, seconds: int) -> bool:
     window = int(utc_now().timestamp()) // seconds
     key = digest(f"{name}:{window}:{subject}")
     insert_bucket = insert(RequestBucket).values(

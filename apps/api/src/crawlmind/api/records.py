@@ -1,14 +1,18 @@
 """Persisted record queries and bounded exports."""
 
 from datetime import datetime
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query, Request, Response
+from pydantic import BaseModel, ConfigDict
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from crawlmind.api.access import request_actor
 from crawlmind.api.dependencies import get_session
-from crawlmind.database.models import ScrapingJob, ScrapingRun
+from crawlmind.auth.ownership import assert_owner, owned_jobs, owned_runs
+from crawlmind.database.models import RunRecordObservation, ScrapingJob, ScrapingRun
 from crawlmind.jobs.errors import ResourceNotFoundError
 from crawlmind.jobs.schemas import RecordPage, RecordResponse, SortOrder
 from crawlmind.records.export import ExportLimitError, serialize_csv, serialize_json
@@ -29,6 +33,8 @@ async def _page(
     seen_after: datetime | None,
     sort: str,
     order: str,
+    owner_id: UUID | None = None,
+    search: str | None = None,
 ) -> RecordPage:
     items, total = await RecordService(session).list(
         page=page,
@@ -39,6 +45,8 @@ async def _page(
         seen_after=seen_after,
         sort=sort,
         order=order,
+        owner_id=owner_id,
+        search=search,
     )
     return RecordPage(
         items=[RecordResponse.model_validate(item) for item in items],
@@ -57,12 +65,14 @@ async def export_records(
     run_id: UUID | None = None,
     content_hash: Annotated[str | None, Query(pattern=r"^[a-f0-9]{64}$")] = None,
     seen_after: datetime | None = None,
+    search: Annotated[str | None, Query(max_length=100)] = None,
 ) -> Response:
     settings = request.app.state.settings
-    if job_id is not None and await session.get(ScrapingJob, job_id) is None:
-        raise ResourceNotFoundError("scraping job was not found")
-    if run_id is not None and await session.get(ScrapingRun, run_id) is None:
-        raise ResourceNotFoundError("scraping run was not found")
+    owner = request_actor(request).user.id
+    if job_id is not None:
+        await assert_owner(session, owned_jobs(owner).where(ScrapingJob.id == job_id))
+    if run_id is not None:
+        await assert_owner(session, owned_runs(owner).where(ScrapingRun.id == run_id))
     records, total = await RecordService(session).list(
         page=1,
         page_size=settings.max_export_records,
@@ -73,6 +83,8 @@ async def export_records(
         sort="first_seen_at",
         order="asc",
         limit_override=settings.max_export_records + 1,
+        owner_id=owner,
+        search=search,
     )
     if total > settings.max_export_records or len(records) > settings.max_export_records:
         raise ExportLimitError("export exceeds configured record limit")
@@ -93,6 +105,7 @@ async def export_records(
 
 @router.get("/records", response_model=RecordPage)
 async def list_records(
+    request: Request,
     session: Session,
     page: Annotated[int, Query(ge=1)] = 1,
     page_size: Annotated[int, Query(ge=1, le=200)] = 50,
@@ -102,11 +115,13 @@ async def list_records(
     seen_after: datetime | None = None,
     sort: Literal["first_seen_at", "last_seen_at", "source_url"] = "last_seen_at",
     order: SortOrder = SortOrder.DESC,
+    search: Annotated[str | None, Query(max_length=100)] = None,
 ) -> RecordPage:
-    if job_id is not None and await session.get(ScrapingJob, job_id) is None:
-        raise ResourceNotFoundError("scraping job was not found")
-    if run_id is not None and await session.get(ScrapingRun, run_id) is None:
-        raise ResourceNotFoundError("scraping run was not found")
+    owner = request_actor(request).user.id
+    if job_id is not None:
+        await assert_owner(session, owned_jobs(owner).where(ScrapingJob.id == job_id))
+    if run_id is not None:
+        await assert_owner(session, owned_runs(owner).where(ScrapingRun.id == run_id))
     return await _page(
         session,
         page=page,
@@ -117,12 +132,47 @@ async def list_records(
         seen_after=seen_after,
         sort=sort,
         order=order.value,
+        owner_id=owner,
+        search=search,
     )
 
 
 @router.get("/records/{record_id}", response_model=RecordResponse)
 async def get_record(record_id: UUID, session: Session) -> RecordResponse:
     return RecordResponse.model_validate(await RecordService(session).get(record_id))
+
+
+class ObservationView(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    run_id: UUID
+    observed_at: datetime
+    source_url: str
+    content_hash: str
+    observed_data: dict[str, Any]
+    extraction_evidence: dict[str, Any]
+    schema_version: int
+
+
+@router.get("/records/{record_id}/observations")
+async def observations(
+    record_id: UUID,
+    request: Request,
+    session: Session,
+    offset: Annotated[int, Query(ge=0, le=100000)] = 0,
+    limit: Annotated[int, Query(ge=1, le=100)] = 25,
+) -> list[ObservationView]:
+    items = await session.scalars(
+        select(RunRecordObservation)
+        .where(
+            RunRecordObservation.record_id == record_id,
+            RunRecordObservation.run_id.in_(owned_runs(request_actor(request).user.id)),
+        )
+        .order_by(RunRecordObservation.observed_at.desc(), RunRecordObservation.id)
+        .offset(offset)
+        .limit(limit)
+    )
+    return [ObservationView.model_validate(item) for item in items]
 
 
 @router.get("/jobs/{job_id}/records", response_model=RecordPage)

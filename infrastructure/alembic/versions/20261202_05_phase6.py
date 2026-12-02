@@ -31,7 +31,9 @@ def upgrade() -> None:
     op.create_table(
         "user_sessions",
         sa.Column("id", sa.Uuid(), primary_key=True),
-        sa.Column("user_id", sa.Uuid(), sa.ForeignKey("users.id", ondelete="CASCADE"), nullable=False),
+        sa.Column(
+            "user_id", sa.Uuid(), sa.ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+        ),
         sa.Column("token_hash", sa.String(64), nullable=False, unique=True),
         sa.Column("created_at", timestamp, nullable=False),
         sa.Column("last_seen_at", timestamp, nullable=False),
@@ -52,7 +54,9 @@ def upgrade() -> None:
         sa.Column("created_at", timestamp, nullable=False),
         sa.CheckConstraint("outcome IN ('success', 'denied')", name="ck_security_audit_outcome"),
     )
-    op.create_index("ix_security_audit_logs_actor_user_id", "security_audit_logs", ["actor_user_id"])
+    op.create_index(
+        "ix_security_audit_logs_actor_user_id", "security_audit_logs", ["actor_user_id"]
+    )
     op.create_index("ix_security_audit_logs_created_at", "security_audit_logs", ["created_at"])
     op.create_table(
         "auth_request_buckets",

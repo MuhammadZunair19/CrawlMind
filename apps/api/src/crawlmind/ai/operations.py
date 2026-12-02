@@ -11,7 +11,7 @@ from typing import Any
 from uuid import UUID
 
 import httpx
-from sqlalchemy import select, text
+from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from crawlmind.ai.admission import admit_ai
@@ -33,6 +33,7 @@ from crawlmind.ai.schemas import (
     Strategy,
 )
 from crawlmind.ai.workflow import ExtractionWorkflow
+from crawlmind.auth.ownership import lock_active_owner, owned_jobs, owner_enabled, owns_operation
 from crawlmind.config import Settings
 from crawlmind.database.models import AIOperation, ExtractedRecord, TaskOutbox, utc_now
 from crawlmind.jobs.errors import ResourceNotFoundError
@@ -145,7 +146,9 @@ class OperationService:
         self.sessions = sessions
         self.settings = settings
 
-    async def submit(self, kind: str, data: dict[str, Any], correlation_id: str) -> AIOperation:
+    async def submit(
+        self, kind: str, data: dict[str, Any], correlation_id: str, *, owner_id: UUID | None = None
+    ) -> AIOperation:
         enabled = (
             self.settings.embeddings_enabled if kind == "embedding" else self.settings.ai_enabled
         )
@@ -155,8 +158,18 @@ class OperationService:
             raise AIError("ai_unavailable", "AI task broker is not configured")
         prompt = _PROMPTS.get(kind)
         async with self.sessions() as session:
+            if owner_id is not None:
+                await lock_active_owner(session, owner_id)
+                pending = await session.scalar(
+                    select(func.count())
+                    .select_from(AIOperation)
+                    .where(owns_operation(owner_id), AIOperation.status.in_(_ACTIVE))
+                )
+                if int(pending or 0) >= self.settings.max_pending_ai_per_user:
+                    raise AIError("ai_queue_full", "AI operation limit reached for this account")
             await admit_ai(session, self.settings)
             operation = AIOperation(
+                owner_id=owner_id,
                 operation_type=kind,
                 status="queued",
                 request_data=data,
@@ -172,7 +185,10 @@ class OperationService:
                 prompt_version=prompt.version if prompt else None,
             )
             if kind == "embedding":
-                record = await session.get(ExtractedRecord, UUID(data["record_id"]))
+                query = select(ExtractedRecord).where(ExtractedRecord.id == UUID(data["record_id"]))
+                if owner_id is not None:
+                    query = query.where(ExtractedRecord.job_id.in_(owned_jobs(owner_id)))
+                record = await session.scalar(query)
                 if record is None:
                     raise ResourceNotFoundError("record was not found")
                 operation.job_id = record.job_id
@@ -202,6 +218,10 @@ class OperationService:
                 or operation.status != "queued"
                 or operation.generation != generation
             ):
+                return None
+            if not await owner_enabled(session, operation.owner_id):
+                terminal(operation, "cancelled")
+                await session.commit()
                 return None
             operation.status = "running"
             operation.generation += 1

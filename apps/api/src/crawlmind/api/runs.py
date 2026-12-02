@@ -9,6 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from crawlmind.api.access import Administrator, request_actor
 from crawlmind.api.dependencies import get_session
 from crawlmind.database.core import DatabaseNotConfiguredError
 from crawlmind.database.models import (
@@ -17,12 +18,14 @@ from crawlmind.database.models import (
     ScrapingJob,
     ScrapingJobVersion,
     ScrapingRun,
+    TriggerType,
 )
 from crawlmind.execution.coordinator import ExecutionCoordinator
 from crawlmind.execution.recovery import reconcile_expired_leases
 from crawlmind.jobs.errors import JobConfigurationError, ResourceNotFoundError
 from crawlmind.jobs.execution import ManualExecutionService, list_runs
 from crawlmind.jobs.schemas import RunPage, RunResponse, SortOrder
+from crawlmind.logging import correlation_id
 
 router = APIRouter(tags=["runs"])
 Session = Annotated[AsyncSession, Depends(get_session)]
@@ -51,8 +54,8 @@ class AttemptResponse(BaseModel):
     id: UUID
     run_id: UUID
     attempt_number: int
-    task_id: str
-    worker_id: str
+    task_id: str | None
+    worker_id: str | None
     status: str
     started_at: datetime
     finished_at: datetime | None
@@ -73,10 +76,33 @@ def execution_service(request: Request) -> ManualExecutionService:
     return execution
 
 
+async def summarize_runs(session: AsyncSession, runs: list[ScrapingRun]) -> list[RunResponse]:
+    versions = (
+        dict(
+            (version_id, number)
+            for version_id, number in (
+                await session.execute(
+                    select(ScrapingJobVersion.id, ScrapingJobVersion.version_number).where(
+                        ScrapingJobVersion.id.in_({run.job_version_id for run in runs})
+                    )
+                )
+            ).all()
+        )
+        if runs
+        else {}
+    )
+    return [
+        RunResponse.model_validate(run).model_copy(
+            update={"configuration_version": versions.get(run.job_version_id)}
+        )
+        for run in runs
+    ]
+
+
 @router.post("/jobs/{job_id}/run", response_model=RunResponse)
 async def execute_job(job_id: UUID, request: Request) -> RunResponse:
     execution = execution_service(request)
-    run = await execution.execute(job_id, request.headers.get("X-Correlation-ID", "manual-request"))
+    run = await execution.execute(job_id, correlation_id.get() or "manual-request")
     return RunResponse.model_validate(run)
 
 
@@ -96,7 +122,7 @@ async def enqueue_job(
     try:
         run, _created = await coordinator.submit(
             job_id,
-            correlation_id=request.headers.get("X-Correlation-ID", "async-request"),
+            correlation_id=correlation_id.get() or "async-request",
             idempotency_key=idempotency_key,
         )
     except ValueError as exc:
@@ -136,7 +162,7 @@ async def job_runs(
         order=order.value,
     )
     return RunPage(
-        items=[RunResponse.model_validate(item) for item in items],
+        items=await summarize_runs(session, items),
         page=page,
         page_size=page_size,
         total=total,
@@ -145,6 +171,7 @@ async def job_runs(
 
 @router.get("/runs", response_model=RunPage)
 async def all_runs(
+    request: Request,
     session: Session,
     page: Annotated[int, Query(ge=1)] = 1,
     page_size: Annotated[int, Query(ge=1, le=200)] = 50,
@@ -152,18 +179,27 @@ async def all_runs(
     status: RunStatus | None = None,
     sort: Literal["created_at", "started_at", "status"] = "created_at",
     order: SortOrder = SortOrder.DESC,
+    trigger_type: TriggerType | None = None,
+    created_after: datetime | None = None,
+    created_before: datetime | None = None,
+    version_number: Annotated[int | None, Query(ge=1, le=1_000_000_000)] = None,
 ) -> RunPage:
     items, total = await list_runs(
         session,
         page=page,
         page_size=page_size,
         job_id=job_id,
+        owner_id=request_actor(request).user.id,
+        trigger_type=trigger_type,
+        created_after=created_after,
+        created_before=created_before,
+        version_number=version_number,
         status=status.value if status else None,
         sort=sort,
         order=order.value,
     )
     return RunPage(
-        items=[RunResponse.model_validate(item) for item in items],
+        items=await summarize_runs(session, items),
         page=page,
         page_size=page_size,
         total=total,
@@ -171,7 +207,9 @@ async def all_runs(
 
 
 @router.post("/runs/reconcile-stale", response_model=ReconcileResponse)
-async def reconcile_stale(payload: ReconcileRequest, request: Request) -> ReconcileResponse:
+async def reconcile_stale(
+    payload: ReconcileRequest, request: Request, _actor: Administrator
+) -> ReconcileResponse:
     count = await reconcile_expired_leases(
         request.app.state.database.require_session_factory(), request.app.state.settings
     )
@@ -188,7 +226,7 @@ async def cancel_run(run_id: UUID, request: Request) -> RunResponse:
 
 
 @router.get("/runs/{run_id}/attempts", response_model=list[AttemptResponse])
-async def run_attempts(run_id: UUID, session: Session) -> list[AttemptResponse]:
+async def run_attempts(run_id: UUID, request: Request, session: Session) -> list[AttemptResponse]:
     if await session.get(ScrapingRun, run_id) is None:
         raise ResourceNotFoundError("scraping run was not found")
     items = list(
@@ -200,12 +238,15 @@ async def run_attempts(run_id: UUID, session: Session) -> list[AttemptResponse]:
             )
         ).all()
     )
-    return [AttemptResponse.model_validate(item) for item in items]
+    private = (
+        {"task_id": None, "worker_id": None} if request_actor(request).user.role != "admin" else {}
+    )
+    return [AttemptResponse.model_validate(item).model_copy(update=private) for item in items]
 
 
 @router.get("/runs/{run_id}", response_model=RunResponse)
-async def get_run(run_id: UUID, request: Request) -> RunResponse:
+async def get_run(run_id: UUID, request: Request, session: Session) -> RunResponse:
     run = await execution_service(request).get(run_id)
     if run is None:
         raise ResourceNotFoundError("scraping run was not found")
-    return RunResponse.model_validate(run)
+    return (await summarize_runs(session, [run]))[0]

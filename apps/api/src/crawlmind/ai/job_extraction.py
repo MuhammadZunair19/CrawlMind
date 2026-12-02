@@ -50,7 +50,7 @@ class JobAIExtraction:
                         "data_type": f.value_type,
                         "multiple": f.multiple,
                         "required": f.required,
-                        "description": f.name,
+                        "description": f.description or f.name,
                         "format": config.field_formats.get(f.name),
                     }
                     for f in self.schema.fields

@@ -34,6 +34,8 @@
 - Persist AI results only under a current lease and generation fence. Keep semantic suggestions advisory and exact hashes authoritative.
 - Classify access barriers and missing values separately from structural changes. Reuse the protected scraper for recovery and reject candidates without contextual field identity.
 - Recovery is opt-in. Keep approval and promotion fenced, append immutable versions, and verify before declaring success. Roll back only while the promoted version is current.
+- Authenticate every account-facing API request. Scope owned data in PostgreSQL and keep system administration separate from access to user datasets.
+- Use hashed opaque sessions, strict browser origins, and CSRF validation for state-changing requests. Keep legacy data unassigned until explicitly assigned by the operator CLI.
 
 ## Quality gates
 
@@ -45,4 +47,5 @@
 - PostgreSQL tests may run only against a disposable database whose name ends in `_test`; never substitute SQLite for PostgreSQL behavior.
 - Phase 4 integration tests require pgvector on PostgreSQL 17. Real-model tests require explicit opt-in and existing local weights. Report model-free, mocked, and real-model results separately.
 - Keep development and held-out recovery fixtures separate. Label abstentions and unavailable or failed live inference separately from verified recovery.
+- Verify frontend lint, strict types, production build, and Playwright workflows against controlled fixtures using authenticated users and the real API.
 

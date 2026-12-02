@@ -8,6 +8,7 @@ from fastapi import APIRouter, Depends, Query, Request
 from pydantic import BaseModel, ConfigDict
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from crawlmind.api.access import request_actor
 from crawlmind.api.dependencies import get_session
 from crawlmind.execution.dead_letters import DeadLetterService
 from crawlmind.jobs.schemas import RunResponse
@@ -51,8 +52,11 @@ async def list_dead_letters(
     page: Annotated[int, Query(ge=1)] = 1,
     page_size: Annotated[int, Query(ge=1, le=200)] = 50,
     status: Literal["open", "resolved", "replayed"] | None = None,
+    search: Annotated[str | None, Query(max_length=100)] = None,
 ) -> DeadLetterPage:
-    items, total = await service(request, session).list(page, page_size, status)
+    items, total = await service(request, session).list(
+        page, page_size, status, owner_id=request_actor(request).user.id, search=search
+    )
     return DeadLetterPage(
         items=[DeadLetterResponse.model_validate(item) for item in items],
         page=page,

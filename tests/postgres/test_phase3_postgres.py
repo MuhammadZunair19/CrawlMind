@@ -238,7 +238,7 @@ async def test_concurrent_submission_keeps_one_active_run(
 
 
 async def test_enqueue_api_is_accepted_idempotent_and_cancellable(
-    pg_sessions: async_sessionmaker[AsyncSession], postgres_url: str
+    pg_sessions: async_sessionmaker[AsyncSession], postgres_url: str, login_client
 ) -> None:
     settings = app_settings(postgres_url)
     database = Database(settings)
@@ -257,6 +257,7 @@ async def test_enqueue_api_is_accepted_idempotent_and_cancellable(
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=app), base_url="http://test"
     ) as client:
+        await login_client(client)
         created = await client.post("/api/v1/jobs", json=payload)
         assert created.status_code == 201
         job_id = created.json()["id"]

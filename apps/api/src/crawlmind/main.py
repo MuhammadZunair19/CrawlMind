@@ -1,13 +1,20 @@
 """FastAPI application factory."""
 
+import logging
+import re
 from collections.abc import Awaitable, Callable
 from contextlib import asynccontextmanager
 from typing import Any
-from uuid import uuid4
+from uuid import UUID, uuid4
 
-from fastapi import FastAPI, Request, Response
+from fastapi import Depends, FastAPI, Request, Response
+from sqlalchemy.exc import SQLAlchemyError
 
+from crawlmind.api.access import AuditAction, admin_only, protect_resource, request_actor
 from crawlmind.api.ai import router as ai_router
+from crawlmind.api.auth import admin_router
+from crawlmind.api.auth import router as auth_router
+from crawlmind.api.dashboard import router as dashboard_router
 from crawlmind.api.dead_letters import router as dead_letters_router
 from crawlmind.api.errors import install_error_handlers
 from crawlmind.api.health import router as health_router
@@ -17,6 +24,8 @@ from crawlmind.api.records import router as records_router
 from crawlmind.api.recovery import router as recovery_router
 from crawlmind.api.runs import router as runs_router
 from crawlmind.api.schedules import router as schedules_router
+from crawlmind.auth.security import Passwords
+from crawlmind.auth.service import audit
 from crawlmind.config import Settings, get_settings
 from crawlmind.database import Database
 from crawlmind.jobs.execution import (
@@ -26,6 +35,8 @@ from crawlmind.jobs.execution import (
 )
 from crawlmind.logging import configure_logging, correlation_id
 from crawlmind.scraping.security import UrlSafetyPolicy
+
+logger = logging.getLogger(__name__)
 
 
 def create_app(
@@ -52,6 +63,7 @@ def create_app(
     )
     app.state.settings = resolved
     app.state.database = db
+    app.state.passwords = Passwords()
     app.state.url_policy = url_policy or UrlSafetyPolicy(allowed_hosts=resolved.allowed_hosts)
     factory = getattr(db, "session_factory", None)
     app.state.execution_service = (
@@ -68,24 +80,53 @@ def create_app(
     async def add_correlation_id(
         request: Request, call_next: Callable[[Request], Awaitable[Response]]
     ) -> Response:
-        request_id = request.headers.get("X-Correlation-ID") or str(uuid4())
+        supplied = request.headers.get("X-Correlation-ID", "")
+        request_id = supplied if re.fullmatch(r"[a-zA-Z0-9_.-]{1,96}", supplied) else str(uuid4())
         token = correlation_id.set(request_id)
         try:
             response = await call_next(request)
             response.headers["X-Correlation-ID"] = request_id
+            if request.url.path.startswith("/api/"):
+                response.headers.setdefault("Cache-Control", "no-store")
+                response.headers.setdefault("X-Content-Type-Options", "nosniff")
+            action: AuditAction | None = getattr(request.state, "audit_action", None)
+            if action is not None:
+                try:
+                    resource_id = getattr(request.state, "audit_resource_id", None)
+                    if action.path_field and action.path_field in request.path_params:
+                        resource_id = UUID(str(request.path_params[action.path_field]))
+                    async with db.require_session_factory()() as session:
+                        audit(
+                            session,
+                            request_actor(request).user.id,
+                            action.action,
+                            action.resource,
+                            resource_id,
+                            request_id,
+                            denied=response.status_code >= 400,
+                        )
+                        await session.commit()
+                except (SQLAlchemyError, ValueError):
+                    logger.warning("security audit storage failed")
             return response
         finally:
             correlation_id.reset(token)
 
     app.include_router(health_router, prefix="/api/v1")
-    app.include_router(jobs_router, prefix="/api/v1")
-    app.include_router(runs_router, prefix="/api/v1")
-    app.include_router(records_router, prefix="/api/v1")
-    app.include_router(schedules_router, prefix="/api/v1")
-    app.include_router(dead_letters_router, prefix="/api/v1")
-    app.include_router(monitoring_router, prefix="/api/v1")
-    app.include_router(ai_router, prefix="/api/v1")
-    app.include_router(recovery_router, prefix="/api/v1")
+    app.include_router(auth_router, prefix="/api/v1")
+    app.include_router(admin_router, prefix="/api/v1")
+    app.include_router(dashboard_router, prefix="/api/v1")
+    app.include_router(monitoring_router, prefix="/api/v1", dependencies=[Depends(admin_only)])
+    for router in (
+        jobs_router,
+        runs_router,
+        records_router,
+        schedules_router,
+        dead_letters_router,
+        ai_router,
+        recovery_router,
+    ):
+        app.include_router(router, prefix="/api/v1", dependencies=[Depends(protect_resource)])
     install_error_handlers(app)
     return app
 
