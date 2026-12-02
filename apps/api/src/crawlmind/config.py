@@ -2,6 +2,7 @@
 
 from functools import lru_cache
 from typing import Literal
+from urllib.parse import urlsplit
 
 from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -84,6 +85,20 @@ class Settings(BaseSettings):
     recovery_timeout_seconds: int = Field(default=60, ge=5, le=180)
     recovery_max_pages: int = Field(default=4, ge=1, le=8)
     recovery_profile_retention_days: int = Field(default=30, ge=1, le=365)
+    registration_enabled: bool = False
+    auth_allowed_origins: str = "http://127.0.0.1:3000,http://localhost:3000"
+    auth_secure_cookies: bool = False
+    auth_session_hours: int = Field(default=12, ge=1, le=168)
+    auth_minimum_password_length: int = Field(default=12, ge=12, le=64)
+    auth_login_attempts_per_ip: int = Field(default=35, ge=1, le=500)
+    auth_login_attempts_per_account: int = Field(default=8, ge=1, le=50)
+    auth_registrations_per_ip: int = Field(default=8, ge=1, le=100)
+    auth_requests_per_minute: int = Field(default=300, ge=30, le=5000)
+    auth_audit_retention_days: int = Field(default=90, ge=7, le=365)
+    max_jobs_per_user: int = Field(default=100, ge=1, le=2000)
+    max_schedules_per_user: int = Field(default=100, ge=1, le=2000)
+    max_active_runs_per_user: int = Field(default=10, ge=1, le=100)
+    max_pending_ai_per_user: int = Field(default=5, ge=1, le=50)
 
     @field_validator("ollama_base_url")
     @classmethod
@@ -111,6 +126,24 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def validate_automation_relationships(self) -> "Settings":
+        if not self.browser_origins:
+            raise ValueError("configure at least one explicit browser origin")
+        if self.env != "development" and not self.auth_secure_cookies:
+            raise ValueError("secure session cookies are required outside development")
+        for origin in self.browser_origins:
+            parsed = urlsplit(origin)
+            if (
+                parsed.scheme not in {"https", "http"}
+                or not parsed.hostname
+                or parsed.username is not None
+                or any(character in origin for character in "*?#")
+                or parsed.path
+                or (
+                    parsed.scheme == "http"
+                    and (self.auth_secure_cookies or parsed.hostname not in {"localhost", "127.0.0.1", "::1"})
+                )
+            ):
+                raise ValueError("browser origins must be exact HTTPS origins or loopback development origins")
         if self.heartbeat_interval_seconds >= self.lease_duration_seconds:
             raise ValueError("heartbeat interval must be shorter than lease duration")
         if self.task_soft_time_limit_seconds >= self.task_time_limit_seconds:
@@ -132,6 +165,10 @@ class Settings(BaseSettings):
         ):
             raise ValueError("embeddings require a local snapshot directory and model revision")
         return self
+
+    @property
+    def browser_origins(self) -> frozenset[str]:
+        return frozenset(value.strip() for value in self.auth_allowed_origins.split(",") if value.strip())
 
     @property
     def allowed_hosts(self) -> frozenset[str]:

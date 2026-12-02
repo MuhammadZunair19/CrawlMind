@@ -69,6 +69,9 @@ class ScrapingJob(Base):
     __tablename__ = "scraping_jobs"
 
     id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True, default=uuid4)
+    owner_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("users.id", name="fk_scraping_jobs_owner", ondelete="RESTRICT"), index=True
+    )
     name: Mapped[str] = mapped_column(String(200), nullable=False, index=True)
     description: Mapped[str | None] = mapped_column(Text)
     target_url: Mapped[str] = mapped_column(Text, nullable=False)
@@ -340,6 +343,9 @@ class AIOperation(Base):
     )
 
     id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True, default=uuid4)
+    owner_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("users.id", name="fk_ai_operations_owner", ondelete="RESTRICT"), index=True
+    )
     run_id: Mapped[UUID | None] = mapped_column(
         ForeignKey("scraping_runs.id", ondelete="CASCADE"), index=True
     )

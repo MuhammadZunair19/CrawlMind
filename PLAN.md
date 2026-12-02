@@ -57,9 +57,12 @@ Implemented optional Ollama schema and selector proposals, evidence-grounded AI 
 
 Added structural failure classification, historical DOM profiles, bounded deterministic recovery, optional local Ollama advice, scoped multi-record validation, auditable approval, and immutable promotion, verification, and rollback. Recovery remains disabled on existing jobs until enabled, and automatic promotion requires explicit opt-in. Live advisory inference returned three candidates across three cases. Deterministic validation rejected each, so the benchmark observed no live AI-assisted recovery. See the [architecture](docs/architecture/phase-5.md), [benchmark](docs/benchmarks/phase-5.md), and [demonstrations](docs/development/self-healing-demo.md).
 
-## Phase 6 — authentication and dashboard
+## Phase 6 — authentication and dashboard (active)
 
-Add Argon2id sessions/RBAC/ownership and the Next.js/React/Tailwind/shadcn dashboard with real API data and execution updates.
+1. Migrate users, opaque sessions, quotas, audit history, and explicit resource ownership. Verify downgrade and re-upgrade on disposable PostgreSQL and preserve legacy rows without assigning them to new registrations.
+2. Enforce ownership and role checks on REST requests, including exports, nested records, local AI, recovery, and replay. Verify denied requests with valid resource IDs from a second account and confirm internal workers still operate.
+3. Build the Next.js dashboard on the versioned API. Verify job creation, asynchronous execution, scheduling, export, recovery approval, session management, and administrative access in a real browser.
+4. Pin dependencies, validate the production build and Compose services, capture the verified UI, and record model opt-ins and observed limitations in `PROGRESS.md`.
 
 ## Phase 7 — workflow automation
 
