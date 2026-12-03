@@ -5,7 +5,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState, type ReactNode } from "react";
 import {
-  Activity, AlertTriangle, CalendarClock, ChevronDown, Database, Fingerprint, Gauge,
+  Activity, AlertTriangle, Bell, Boxes, GitBranch, ScanSearch, CalendarClock, ChevronDown, Database, Fingerprint, Gauge,
   LayoutDashboard, ListFilter, LogOut, Menu, Moon, PanelLeftClose, PanelLeftOpen,
   Search, Server, Settings, ShieldCheck, Sparkles, Sun, Users,
 } from "lucide-react";
@@ -21,6 +21,12 @@ const navigation = [
     { href: "/executions", title: "Executions", icon: Activity },
     { href: "/schedules", title: "Schedules", icon: CalendarClock },
     { href: "/data", title: "Data explorer", icon: Database },
+  ] },
+  { group: "Automation", links: [
+    { href: "/workflows", title: "Workflows", icon: GitBranch },
+    { href: "/workflow-templates", title: "Templates", icon: Boxes },
+    { href: "/monitoring", title: "Monitoring", icon: ScanSearch },
+    { href: "/notifications", title: "Notifications", icon: Bell },
   ] },
   { group: "Operations", links: [
     { href: "/ai", title: "AI playground", icon: Sparkles },
@@ -54,7 +60,7 @@ export function Shell({ children }: { children: ReactNode }) {
   const theme = actor.theme;
   const visible = navigation.filter((group) => !group.admin || actor.role === "admin");
   const links = visible.flatMap((group) => group.links);
-  const current = links.find((entry) => pathname === entry.href || pathname.startsWith(`${entry.href}/`)) ??
+  const current = links.find((entry) => (entry.href === "/workflows" && pathname.startsWith("/workflow-runs/")) || pathname === entry.href || pathname.startsWith(`${entry.href}/`)) ??
     (pathname.startsWith("/settings") ? links.find((entry) => entry.title === "Settings") : undefined);
 
   useEffect(() => { document.documentElement.dataset.theme = theme; }, [theme]);

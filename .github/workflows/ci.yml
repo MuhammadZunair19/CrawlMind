@@ -55,6 +55,8 @@ jobs:
       - run: ruff format --check .
       - run: ruff check .
       - run: mypy apps/api/src
+      - run: python -m pip check
+      - run: python -m compileall -q apps/api/src
       - run: pytest
       - run: python -m crawlmind.recovery.evaluation --dataset tests/fixtures/phase5/held_out.json
       - run: docker compose config --quiet
@@ -75,8 +77,6 @@ jobs:
           npm run typecheck
           npm run test
           npm run build
-          npx playwright install --with-deps chromium
-          npm run e2e
 
   compose:
     runs-on: ubuntu-24.04
@@ -90,6 +90,35 @@ jobs:
           curl --fail http://127.0.0.1:3000/api/health
           curl --fail http://127.0.0.1:3000/api/v1/health/ready
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' http://127.0.0.1:3000/api/v1/jobs)" = 401
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: apps/web/package-lock.json
+      - name: Start isolated browser fixture stack
+        env:
+          CRAWLMIND_WEB_PORT: "3030"
+        run: |
+          password="$(openssl rand -hex 24)"
+          echo "::add-mask::$password"
+          echo "CRAWLMIND_E2E_ADMIN_EMAIL=browser-operator@example.com" >> "$GITHUB_ENV"
+          echo "CRAWLMIND_E2E_ADMIN_PASSWORD=$password" >> "$GITHUB_ENV"
+          export CRAWLMIND_E2E_ADMIN_EMAIL=browser-operator@example.com
+          export CRAWLMIND_E2E_ADMIN_PASSWORD="$password"
+          docker compose -f docker-compose.yml -f tests/e2e/compose.yml -p crawlmind-ci-browser config --quiet
+          docker compose -f docker-compose.yml -f tests/e2e/compose.yml -p crawlmind-ci-browser up -d --build --wait web
+      - name: Run real Chromium workflows
+        env:
+          CRAWLMIND_E2E_COMPOSE: "1"
+        working-directory: apps/web
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+          npm run e2e
+      - if: always()
+        env:
+          CRAWLMIND_WEB_PORT: "3030"
+        run: docker compose -f docker-compose.yml -f tests/e2e/compose.yml -p crawlmind-ci-browser down --volumes
       - if: always()
         run: docker compose -p crawlmind-ci-smoke down --volumes
 

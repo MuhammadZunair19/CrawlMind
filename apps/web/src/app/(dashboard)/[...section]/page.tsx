@@ -9,6 +9,9 @@ import { AIPlayground } from "@/features/ai";
 import { RecoveryDetails, RecoveryList } from "@/features/recovery";
 import { DeadLetterDetails, DeadLetterList, Infrastructure } from "@/features/operations";
 import { Accounts, AuditTrail, Preferences, Profile, SecuritySettings } from "@/features/settings";
+import { WorkflowEditor } from "@/features/workflows/editor";
+import { WorkflowDetails, WorkflowList, WorkflowRun, WorkflowTemplates } from "@/features/workflows/pages";
+import { Monitoring, Notifications } from "@/features/workflows/monitoring";
 import { requireUser } from "@/lib/session";
 
 type Search = Record<string, string | string[] | undefined>;
@@ -30,6 +33,11 @@ export default async function DashboardPage({ params, searchParams }: {
   }
   switch (name) {
     case "dashboard": return <Dashboard />;
+    case "workflows": return <WorkflowList />;
+    case "workflows/new": return <WorkflowEditor />;
+    case "workflow-templates": return <WorkflowTemplates />;
+    case "monitoring": return <Monitoring />;
+    case "notifications": return <Notifications />;
     case "jobs": return <JobList />;
     case "jobs/new": return <NewJob proposalId={identifier(query.proposal)} />;
     case "executions": return <ExecutionList initialJobId={identifier(query.job)} version={parameter(query.version)} />;
@@ -49,6 +57,9 @@ export default async function DashboardPage({ params, searchParams }: {
   }
   if (id && parts.length === 2) {
     switch (area) {
+      case "workflows": return <WorkflowDetails key={id} id={id} />;
+      case "workflow-runs": return <WorkflowRun key={id} id={id} />;
+      case "monitoring": return <Monitoring key={id} id={id} />;
       case "jobs": return <JobDetails id={id} initialTab={parameter(query.tab)} />;
       case "executions": return <RunDetails id={id} />;
       case "schedules": return <ScheduleDetails id={id} />;
@@ -58,5 +69,9 @@ export default async function DashboardPage({ params, searchParams }: {
     }
   }
   if (area === "jobs" && id && extra === "edit" && parts.length === 3) return <EditJob id={id} />;
+  if (area === "workflows" && id && parts.length === 3) {
+    if (extra === "edit") return <WorkflowEditor id={id} />;
+    if (extra === "runs") return <WorkflowDetails key={id} id={id} showRuns />;
+  }
   notFound();
 }

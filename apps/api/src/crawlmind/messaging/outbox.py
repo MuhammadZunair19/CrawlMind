@@ -76,14 +76,18 @@ class OutboxDispatcher:
         if self._publish is not None:
             self._publish(event)
             return
+        if event.workflow_node_run_id is not None:
+            task = "crawlmind.execute_workflow_node"
+        elif event.notification_delivery_id is not None:
+            task = "crawlmind.deliver_notification"
+        elif event.recovery_attempt_id is not None:
+            task = "crawlmind.execute_recovery"
+        elif event.ai_operation_id is not None:
+            task = "crawlmind.execute_ai"
+        else:
+            task = "crawlmind.execute_run"
         self._celery.send_task(
-            "crawlmind.execute_recovery"
-            if event.recovery_attempt_id is not None
-            else (
-                "crawlmind.execute_ai"
-                if event.ai_operation_id is not None
-                else "crawlmind.execute_run"
-            ),
+            task,
             kwargs=event.payload,
             task_id=str(event.id),
             queue=queue,

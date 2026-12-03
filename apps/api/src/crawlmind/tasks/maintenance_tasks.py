@@ -11,6 +11,9 @@ from crawlmind.recovery.service import RecoveryService
 from crawlmind.scheduling.service import ScheduleDispatcher
 from crawlmind.tasks.celery_app import celery_app
 from crawlmind.tasks.worker_lifecycle import current_worker_id, touch_worker
+from crawlmind.workflows.engine import WorkflowEngine
+from crawlmind.workflows.notifications import DeliveryService
+from crawlmind.workflows.schedules import dispatch_due as dispatch_due_workflows
 
 
 async def _with_database(operation: str) -> None:
@@ -20,10 +23,14 @@ async def _with_database(operation: str) -> None:
         sessions = database.require_session_factory()
         if operation == "schedules":
             await ScheduleDispatcher(sessions, settings).dispatch_due()
+            await dispatch_due_workflows(sessions, settings)
+            await WorkflowEngine(sessions, settings).reconcile()
         elif operation == "reconcile":
             await reconcile_expired_leases(sessions, settings)
             await OperationService(sessions, settings).reconcile()
             await RecoveryService(sessions, settings).reconcile()
+            await DeliveryService(sessions, settings).reconcile()
+            await WorkflowEngine(sessions, settings).purge()
             async with sessions() as session:
                 await prune_security_history(session, settings)
         elif operation == "heartbeat":

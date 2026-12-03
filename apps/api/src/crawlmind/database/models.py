@@ -572,7 +572,8 @@ class TaskOutbox(Base):
         ),
         Index("ix_outbox_dispatch", "status", "available_at", "created_at"),
         CheckConstraint(
-            "num_nonnulls(run_id, ai_operation_id, recovery_attempt_id) = 1",
+            "num_nonnulls(run_id, ai_operation_id, recovery_attempt_id, "
+            "workflow_node_run_id, notification_delivery_id) = 1",
             name="ck_outbox_one_target",
         ),
     )
@@ -585,6 +586,22 @@ class TaskOutbox(Base):
     )
     recovery_attempt_id: Mapped[UUID | None] = mapped_column(
         ForeignKey("recovery_attempts.id", ondelete="CASCADE", name="fk_outbox_recovery_attempt"),
+        index=True,
+    )
+    workflow_node_run_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey(
+            "workflow_node_runs.id",
+            ondelete="CASCADE",
+            name="fk_outbox_workflow_node_run_id",
+        ),
+        index=True,
+    )
+    notification_delivery_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey(
+            "notification_deliveries.id",
+            ondelete="CASCADE",
+            name="fk_outbox_notification_delivery_id",
+        ),
         index=True,
     )
     event_key: Mapped[str] = mapped_column(String(250), nullable=False)

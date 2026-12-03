@@ -4,6 +4,7 @@ from functools import lru_cache
 from typing import Literal
 from urllib.parse import urlsplit
 
+from cryptography.fernet import Fernet
 from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -14,7 +15,11 @@ class Settings(BaseSettings):
     """Environment-backed settings with secure production defaults."""
 
     model_config = SettingsConfigDict(
-        env_prefix="CRAWLMIND_", env_file=".env", extra="ignore", case_sensitive=False
+        env_prefix="CRAWLMIND_",
+        env_file=".env",
+        extra="ignore",
+        case_sensitive=False,
+        hide_input_in_errors=True,
     )
 
     env: str = "development"
@@ -99,6 +104,34 @@ class Settings(BaseSettings):
     max_schedules_per_user: int = Field(default=100, ge=1, le=2000)
     max_active_runs_per_user: int = Field(default=10, ge=1, le=100)
     max_pending_ai_per_user: int = Field(default=5, ge=1, le=50)
+    workflow_max_per_user: int = Field(default=50, ge=1, le=1000)
+    workflow_max_nodes: int = Field(default=32, ge=2, le=100)
+    workflow_max_edges: int = Field(default=80, ge=1, le=300)
+    workflow_max_depth: int = Field(default=20, ge=2, le=100)
+    workflow_max_active_runs: int = Field(default=5, ge=1, le=50)
+    workflow_parallel_nodes: int = Field(default=4, ge=1, le=16)
+    workflow_max_duration_seconds: int = Field(default=1800, ge=30, le=86400)
+    workflow_node_timeout_seconds: int = Field(default=300, ge=5, le=3600)
+    workflow_max_attempts: int = Field(default=3, ge=1, le=5)
+    workflow_max_records: int = Field(default=1000, ge=1, le=10000)
+    workflow_max_output_bytes: int = Field(default=1_000_000, ge=2048, le=10_000_000)
+    workflow_output_retention_days: int = Field(default=7, ge=1, le=365)
+    workflow_schedule_minimum_seconds: int = Field(default=300, ge=60, le=86400)
+    notification_max_channels: int = Field(default=20, ge=1, le=100)
+    notification_max_per_minute: int = Field(default=10, ge=1, le=120)
+    notification_keys: SecretStr = SecretStr("")
+    notification_allowed_hosts: str = ""
+
+    @field_validator("notification_keys")
+    @classmethod
+    def validate_notification_keys(cls, value: SecretStr) -> SecretStr:
+        keys = [key.strip() for key in value.get_secret_value().split(",") if key.strip()]
+        try:
+            for key in keys:
+                Fernet(key)
+        except (ValueError, TypeError) as exc:
+            raise ValueError("notification encryption keys must be valid Fernet keys") from exc
+        return value
 
     @field_validator("ollama_base_url")
     @classmethod

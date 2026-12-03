@@ -9,6 +9,12 @@ from pythonjsonlogger.json import JsonFormatter
 correlation_id: ContextVar[str] = ContextVar("correlation_id", default="-")
 
 
+def suppress_http_request_logging() -> None:
+    # Third-party HTTP logs can include scraped query strings and provider credentials.
+    for name in ("httpx", "httpcore"):
+        logging.getLogger(name).setLevel(logging.WARNING)
+
+
 class CorrelationFilter(logging.Filter):
     """Attach request correlation without logging request contents."""
 
@@ -29,3 +35,4 @@ def configure_logging(level: str) -> None:
     root.handlers.clear()
     root.addHandler(handler)
     root.setLevel(level.upper())
+    suppress_http_request_logging()

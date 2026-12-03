@@ -48,6 +48,225 @@ async function waitForRun(page: Page, id: string, status: string) {
   }, { timeout: 40_000, intervals: [350, 750, 1500] }).toBe(status);
 }
 
+function catalogJobData(name: string, hybrid = false) {
+  return {
+    name, target_url: `${fixture}/__fixture/catalog`,
+    configuration: {
+      render_mode: "http", identity_fields: ["title"],
+      field_formats: { price: "money" }, requests_per_second: 30,
+      ...(hybrid ? { extraction_strategy: "hybrid", ai_fields: ["price"], ai_allow_fallback: false } : { record_container: ".product" }),
+    },
+    extraction_schema: { fields: [
+      { name: "title", selector: ".product-name" },
+      { name: "price", selector: ".product-price", value_type: "number" },
+    ] },
+  };
+}
+
+async function catalogJob(page: Page, name: string) {
+  const response = await page.request.post("/api/v1/jobs", {
+    headers: await unsafeHeaders(page),
+    data: catalogJobData(name),
+  });
+  expect(response.status(), await response.text()).toBe(201);
+  return (await response.json()).id as string;
+}
+
+async function waitForWorkflow(page: Page, id: string, status: string) {
+  await expect.poll(async () => {
+    const response = await page.request.get(`/api/v1/workflow-runs/${id}`);
+    return (await response.json()).status;
+  }, { timeout: 45_000, intervals: [250, 500, 1000] }).toBe(status);
+}
+
+async function connectSteps(page: Page, from: string, to: string) {
+  await page.getByRole("button", { name: /fit view/i }).click();
+  const source = page.locator(".react-flow__node").filter({ hasText: from }).locator(".react-flow__handle.source");
+  const target = page.locator(".react-flow__node").filter({ hasText: to }).locator(".react-flow__handle.target");
+  await expect(source).toBeInViewport();
+  await expect(target).toBeInViewport();
+  await source.hover();
+  await page.mouse.down();
+  await target.hover();
+  await target.hover();
+  await page.mouse.up();
+}
+
+test("visual workflow editor saves, executes and downloads a real CSV artifact", async ({ page, request }) => {
+  await expect((await request.post(`${fixture}/__fixture/scene/A_reference`)).ok()).toBeTruthy();
+  const user = account();
+  await register(page, user);
+  await login(page, user);
+  const jobId = await catalogJob(page, "Catalog CSV job");
+  await page.getByRole("link", { name: "Workflows", exact: true }).click();
+  await page.getByRole("link", { name: "New workflow" }).click();
+  await page.getByLabel("Workflow name", { exact: true }).fill("Catalog CSV pipeline");
+  await page.getByRole("button", { name: "Scrape job", exact: true }).click();
+  await page.getByLabel("Job id", { exact: true }).selectOption(jobId);
+  await page.getByRole("button", { name: "Validate records", exact: true }).click();
+  const checks = page.getByLabel("Checks", { exact: true });
+  await checks.fill('[{"field":"title","value_type":"string"}]');
+  await checks.blur();
+  await page.getByRole("button", { name: "CSV output", exact: true }).click();
+  await page.getByRole("button", { name: "Validate", exact: true }).click();
+  await expect(page.getByRole("alert").filter({ hasText: "every execution node must connect" })).toBeVisible();
+  await connectSteps(page, "Manual start", "Scrape job");
+  await connectSteps(page, "Scrape job", "Validate records");
+  await connectSteps(page, "Validate records", "CSV output");
+  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  await page.getByRole("button", { name: "Redo", exact: true }).click();
+  await page.getByRole("button", { name: "Validate", exact: true }).click();
+  await expect(page.getByText("Graph valid · 4 steps")).toBeVisible();
+  await page.getByRole("button", { name: "Save workflow" }).click();
+  await expect(page).toHaveURL(/\/workflows\/[0-9a-f-]+\/edit$/);
+  await expect(page.getByLabel("Workflow name", { exact: true })).toHaveValue("Catalog CSV pipeline");
+  await page.getByRole("button", { name: /fit view/i }).click();
+  await expect(page.locator(".react-flow__minimap-node")).toHaveCount(4);
+  await capture(page, "workflow-builder.png");
+  await page.locator(".react-flow__node").filter({ hasText: "Validate records" }).click();
+  await expect(page.getByLabel("Checks", { exact: true })).toHaveValue(/title/);
+  await capture(page, "workflow-node-configuration.png");
+  await page.getByRole("button", { name: "Execute", exact: true }).click();
+  await expect(page).toHaveURL(/\/workflow-runs\/[0-9a-f-]+$/);
+  const run = page.url().split("/").at(-1)!;
+  await waitForWorkflow(page, run, "succeeded");
+  await expect(page.locator(".workflow-node[data-state='succeeded']")).toHaveCount(4);
+  await expect(page.locator(".react-flow__minimap-node")).toHaveCount(4);
+  await page.locator(".react-flow__node").filter({ hasText: "CSV output" }).click();
+  const downloadPromise = page.waitForEvent("download");
+  await page.getByRole("link", { name: "Download output" }).click();
+  const download = await downloadPromise;
+  expect(await readFile((await download.path())!, "utf8")).toContain("Laptop A");
+  await capture(page, "workflow-execution-graph.png");
+  const runData = await (await page.request.get(`/api/v1/workflow-runs/${run}`)).json();
+  const paused = await request.post(`${fixture}/__fixture/workflow-dispatch/pause`);
+  expect((await paused.json()).paused).toBe(true);
+  const next = await page.request.post(`/api/v1/workflows/${runData.workflow_id}/execute`, {
+    headers: await unsafeHeaders(page),
+  });
+  expect(next.status()).toBe(202);
+  const retry = (await next.json()).id;
+  const interrupted = await request.post(`${fixture}/__fixture/workflow-runs/${retry}/interrupt`);
+  expect((await interrupted.json()).interrupted).toBe(true);
+  await page.goto(`/workflow-runs/${retry}`);
+  await waitForWorkflow(page, retry, "succeeded");
+  const steps = await (await page.request.get(`/api/v1/workflow-runs/${retry}/nodes`)).json();
+  expect(steps).toEqual(expect.arrayContaining([expect.objectContaining({ node_type: "manual_trigger", attempt_count: 2 })]));
+  expect(steps.filter((step: { node_type: string; linked_scraping_run_id: string }) => step.node_type === "scrape_job" && step.linked_scraping_run_id)).toHaveLength(1);
+  await expect(page.getByRole("cell", { name: "Node retrying", exact: true })).toBeVisible();
+});
+
+test("scheduled price monitoring branches, records changes, and retries an isolated webhook", async ({ page, request, browser }) => {
+  await expect((await request.post(`${fixture}/__fixture/scene/A_reference`)).ok()).toBeTruthy();
+  const user = { ...account(), name: "Workflow operator" };
+  await register(page, user);
+  await login(page, user);
+  const job = await catalogJob(page, "Product price catalog");
+  await page.goto("/workflow-templates");
+  await expect(page.getByRole("heading", { name: "AI-enhanced extraction" })).toBeVisible();
+  await capture(page, "workflow-template-library.png");
+  const card = page.locator("article").filter({ hasText: "E-commerce price monitor" });
+  await card.getByLabel("Scraping job", { exact: true }).selectOption(job);
+  await card.getByRole("button", { name: "Use template" }).click();
+  await expect(page).toHaveURL(/\/workflows\/[0-9a-f-]+\/edit$/);
+  const workflow = page.url().split("/").at(-2)!;
+  await page.getByLabel("Allow execution").check();
+  await page.getByRole("button", { name: "Save workflow" }).click();
+  await expect(page.getByText(/Revision 2/)).toBeVisible();
+  expect((await (await request.post(`${fixture}/__fixture/workflows/${workflow}/due`)).json()).ready).toBe(true);
+  const workflowPath = `/api/v1/workflows/${workflow}`;
+  let baseline = "";
+  await expect.poll(async () => {
+    const response = await page.request.get(`${workflowPath}/occurrences`);
+    baseline = (await response.json())[0]?.run_id;
+    return baseline;
+  }).toMatch(/^[0-9a-f-]+$/);
+  await waitForWorkflow(page, baseline, "succeeded");
+  await page.goto(`/workflow-runs/${baseline}`);
+  await page.locator(".react-flow__node").filter({ hasText: "No change report" }).click();
+  const jsonDownload = page.waitForEvent("download");
+  await page.getByRole("link", { name: "Download output" }).click();
+  const jsonArtifact = await jsonDownload;
+  expect(jsonArtifact.suggestedFilename()).toMatch(/\.json$/);
+  expect(JSON.parse(await readFile((await jsonArtifact.path())!, "utf8"))).toEqual({
+    metadata: { count: 0 }, records: [],
+  });
+  await expect((await request.post(`${fixture}/__fixture/scene/price_changed`)).ok()).toBeTruthy();
+  await page.goto(`/workflows/${workflow}/edit`);
+  await page.getByRole("button", { name: "Execute", exact: true }).click();
+  await expect(page).toHaveURL(/\/workflow-runs\/[0-9a-f-]+$/);
+  const changed = page.url().split("/").at(-1)!;
+  await waitForWorkflow(page, changed, "succeeded");
+  const nodes = (await (await page.request.get(`/api/v1/workflow-runs/${changed}/nodes`)).json()) as { node_id: string; status: string }[];
+  expect(nodes.find((node) => node.node_id === "node-5")?.status).toBe("succeeded");
+  expect(nodes.find((node) => node.node_id === "node-6")?.status).toBe("skipped");
+  await expect(page.locator(".workflow-node[data-state='skipped']")).toHaveCount(1);
+  await capture(page, "workflow-conditional.png");
+  await page.goto(`/monitoring/${job}`);
+  await expect(page.getByRole("heading", { name: "Product price catalog" })).toBeVisible();
+  await expect(page.getByRole("cell", { name: "679", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "price", exact: true }).click();
+  await expect(page.getByLabel("price over time")).toBeVisible();
+  await expect(page.getByRole("cell", { name: /^Laptop A: 799 to 679/ })).toBeVisible();
+  await capture(page, "workflow-change-monitoring.png");
+
+  await page.goto("/notifications");
+  await expect(page.getByText(/Laptop A.*679/)).toBeVisible();
+  await page.getByRole("button", { name: "Add channel" }).click();
+  await page.getByLabel("Channel name", { exact: true }).fill("Local delivery fixture");
+  await page.getByLabel("Provider", { exact: true }).selectOption("webhook");
+  await page.getByLabel("Approved HTTPS URL", { exact: true }).fill("https://example.com/fixture");
+  await page.getByLabel("Bearer token", { exact: true }).fill("screenshot-fixture-placeholder");
+  await page.getByRole("button", { name: "Save channel" }).click();
+  await expect(page.getByRole("cell", { name: "Local delivery fixture" })).toBeVisible();
+  const channels = await page.request.get("/api/v1/notification-channels");
+  expect(await channels.text()).not.toContain("screenshot-fixture-placeholder");
+  const channel = (await channels.json())[0].id as string;
+  expect((await (await request.post(`${fixture}/__fixture/channels/${channel}/local`)).json()).ready).toBe(true);
+  await page.getByRole("button", { name: "Send test", exact: true }).click();
+  await page.getByRole("button", { name: "Confirm", exact: true }).click();
+  await expect(page.getByRole("row").filter({ hasText: "CrawlMind test notification" }).getByText("Delivered", { exact: true })).toBeVisible({ timeout: 20_000 });
+  const deliveries = await (await request.get(`${fixture}/__fixture/deliveries`)).json();
+  expect(deliveries).toHaveLength(2);
+  expect(deliveries[0].identity).toBe(deliveries[1].identity);
+  await capture(page, "workflow-notification-history.png");
+
+  const second = await browser.newContext({ baseURL: origin });
+  try {
+    const other = await second.newPage();
+    const stranger = account();
+    await register(other, stranger);
+    await login(other, stranger);
+    expect((await other.request.get(workflowPath)).status()).toBe(404);
+    expect((await other.request.get(`/api/v1/workflow-runs/${changed}/nodes`)).status()).toBe(404);
+    await other.goto(`/workflows/${workflow}`);
+    await expect(other.getByRole("alert").filter({ hasText: "workflow was not found" })).toBeVisible();
+    await expect(other.getByText("E-commerce price monitor")).toHaveCount(0);
+  } finally {
+    await second.close();
+  }
+  const hybridJob = { headers: await unsafeHeaders(page), data: catalogJobData("Hybrid extraction fixture", true) };
+  const refused = await page.request.post("/api/v1/jobs", hybridJob);
+  expect(refused.status()).toBe(422);
+  expect(await refused.json()).toMatchObject({ error: { message: "local AI is disabled" } });
+  const seeded = await page.request.post("/api/v1/__fixture/existing-hybrid-job", hybridJob);
+  expect(seeded.status(), await seeded.text()).toBe(201);
+  const hybrid = (await seeded.json()).id as string;
+  const definition = await page.request.post("/api/v1/workflow-templates/hybrid-extraction/instantiate", {
+    headers: await unsafeHeaders(page), data: { job_id: hybrid },
+  });
+  expect(definition.status(), await definition.text()).toBe(201);
+  const hybridRun = await page.request.post(`/api/v1/workflows/${(await definition.json()).id}/execute`, {
+    headers: await unsafeHeaders(page),
+  });
+  expect(hybridRun.status()).toBe(202);
+  const hybridId = (await hybridRun.json()).id;
+  await waitForWorkflow(page, hybridId, "failed");
+  expect(await (await page.request.get(`/api/v1/workflow-runs/${hybridId}/nodes`)).json()).toEqual(
+    expect.arrayContaining([expect.objectContaining({ status: "failed", error_code: "ai_disabled" })]),
+  );
+});
+
 test("authenticated catalog workflow, schedules, recovery, exports and responsive navigation", async ({ page, request }) => {
   const user = account();
   await expect((await request.post(`${fixture}/__fixture/scene/A_reference`)).ok()).toBeTruthy();

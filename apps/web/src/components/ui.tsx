@@ -29,9 +29,9 @@ export function Heading({ title, description, actions }: { title: string; descri
 }
 
 export function Status({ value }: { value: string }) {
-  const tone = ["succeeded", "recovered", "enabled", "ready", "online", "created", "coalesced", "healthy", "success"].includes(value)
+  const tone = ["succeeded", "recovered", "enabled", "ready", "online", "created", "coalesced", "healthy", "success", "delivered", "added"].includes(value)
     ? "positive" : ["failed", "offline", "unavailable", "denied"].includes(value)
-      ? "negative" : ["retrying", "awaiting_approval", "queued", "pending", "verifying", "running", "analyzing", "approval_queued", "ai_queued"].includes(value)
+      ? "negative" : ["retrying", "awaiting_approval", "queued", "pending", "verifying", "running", "analyzing", "approval_queued", "ai_queued", "waiting", "sending", "outcome_unknown", "partially_succeeded"].includes(value)
         ? "attention" : "neutral";
   return <span className="status" data-tone={tone}><span aria-hidden="true" />{label(value)}</span>;
 }

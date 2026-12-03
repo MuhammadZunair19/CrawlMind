@@ -1,0 +1,29 @@
+# Run combined with the root docker-compose.yml under a dedicated project.
+services:
+  postgres:
+    environment:
+      POSTGRES_DB: crawlmind_test
+      POSTGRES_USER: crawlmind
+      POSTGRES_PASSWORD: crawlmind-local-only
+    volumes: !reset []
+    tmpfs: ["/var/lib/postgresql/data"]
+  valkey:
+    volumes: !reset []
+    tmpfs: ["/data"]
+  migration:
+    environment:
+      CRAWLMIND_DATABASE_URL: postgresql+asyncpg://crawlmind:crawlmind-local-only@postgres:5432/crawlmind_test
+  api:
+    command: ["python", "tests/e2e/server.py", "--host", "0.0.0.0"]
+    environment:
+      CRAWLMIND_TEST_DATABASE_URL: postgresql+asyncpg://crawlmind:crawlmind-local-only@postgres:5432/crawlmind_test
+      CRAWLMIND_TEST_BROKER_URL: redis://valkey:6379/15
+      CRAWLMIND_E2E_ADMIN_EMAIL: ${CRAWLMIND_E2E_ADMIN_EMAIL:-}
+      CRAWLMIND_E2E_ADMIN_PASSWORD: ${CRAWLMIND_E2E_ADMIN_PASSWORD:-}
+    volumes: ["./tests:/app/tests:ro"]
+    ports: ["127.0.0.1:8830:8830"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8830/api/v1/health/ready', timeout=2)"]
+  web:
+    environment:
+      CRAWLMIND_INTERNAL_API_URL: http://api:8830

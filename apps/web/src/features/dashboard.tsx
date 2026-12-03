@@ -3,7 +3,7 @@
 import Link from "next/link";
 import {
   Activity, CalendarClock, CheckCircle2, CircleAlert, Database,
-  Fingerprint, ListFilter, Plus, Sparkles, Target,
+  Bell, Fingerprint, GitBranch, ListFilter, ScanSearch, Plus, Sparkles, Target,
 } from "lucide-react";
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { useAccount, useTime } from "@/components/providers";
@@ -15,6 +15,7 @@ export function Dashboard() {
   const { display_name } = useAccount();
   const overview = useResource<Schema<"Overview">>("/api/v1/dashboard/overview", undefined, 12_000);
   const activity = useResource<Schema<"Activity">>("/api/v1/dashboard/activity", undefined, 12_000);
+  const workflows = useResource<Schema<"WorkflowOverview">>("/api/v1/workflow-overview", undefined, 12_000);
   const trends = useResource<Schema<"DailyExecutions">[]>("/api/v1/dashboard/execution-trends", { days: 14 }, 25_000);
   return <>
     <Heading title="Workspace overview" description={`Execution activity and recovery for ${display_name}.`} actions={<>
@@ -65,6 +66,20 @@ export function Dashboard() {
           }}</Result>
         </Section>
       </div>
+      <Section title="Workflow automation" right={<Link href="/workflows" className="text-link">View workflows</Link>}>
+        <Result resource={workflows}>{(stats) => <div className="workflow-dashboard">
+          <div className="workflow-mini-stats">
+            <div className="stat"><div className="stat-label"><GitBranch size={17} /> Workflows</div><strong>{stats.total_workflows}</strong><small>{stats.enabled_workflows} enabled</small></div>
+            <div className="stat"><div className="stat-label"><Activity size={17} /> Active runs</div><strong>{stats.active_runs}</strong><small>{stats.successful_runs} succeeded · {stats.failed_runs} failed</small></div>
+            <div className="stat"><div className="stat-label"><ScanSearch size={17} /> Change events</div><strong>{stats.recent_change_events}</strong><small>Last 7 days</small></div>
+            <div className="stat"><div className="stat-label"><Bell size={17} /> Notifications</div><strong>{stats.deliveries.delivered ?? 0}</strong><small>{Object.entries(stats.deliveries).filter(([key]) => key !== "delivered").map(([key, value]) => value + " " + label(key).toLowerCase()).join(" · ") || "Delivered"}</small></div>
+          </div>
+          <h3>Upcoming workflow schedules</h3>
+          {stats.upcoming.length ? <div className="linked-list">{stats.upcoming.map((item) =>
+            <Link key={item.id} href={"/workflows/" + item.id}><strong>{item.name}</strong><span>{time(item.next_run_at ?? "")}</span></Link>)}</div>
+            : <p>No upcoming workflow schedules.</p>}
+        </div>}</Result>
+      </Section>
       <Section title="Recent executions" right={<Link href="/executions" className="text-link">Execution history</Link>}>
         <Result resource={activity}>{({ runs }) => <DataTable items={runs} empty="No executions yet" columns={[
           { header: "Job", cell: ({ row }) => <Link className="table-link" href={`/executions/${row.original.id}`}>{row.original.name}</Link> },

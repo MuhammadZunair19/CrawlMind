@@ -24,6 +24,8 @@ from crawlmind.api.records import router as records_router
 from crawlmind.api.recovery import router as recovery_router
 from crawlmind.api.runs import router as runs_router
 from crawlmind.api.schedules import router as schedules_router
+from crawlmind.api.workflow_monitoring import router as workflow_monitoring_router
+from crawlmind.api.workflows import router as workflows_router
 from crawlmind.auth.security import Passwords
 from crawlmind.auth.service import audit
 from crawlmind.config import Settings, get_settings
@@ -116,6 +118,8 @@ def create_app(
     app.include_router(auth_router, prefix="/api/v1")
     app.include_router(admin_router, prefix="/api/v1")
     app.include_router(dashboard_router, prefix="/api/v1")
+    app.include_router(workflows_router, prefix="/api/v1")
+    app.include_router(workflow_monitoring_router, prefix="/api/v1")
     app.include_router(monitoring_router, prefix="/api/v1", dependencies=[Depends(admin_only)])
     for router in (
         jobs_router,

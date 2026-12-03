@@ -23,8 +23,14 @@ CrawlMind is a self-hosted, security-first web scraping and workflow automation 
 - Optional offline Sentence Transformers embeddings, pgvector cosine search, and advisory duplicate suggestions.
 - Opt-in selector recovery with contextual DOM fingerprints, approval, independent verification, and versioned rollback.
 - Next.js workspace with Argon2id accounts, opaque browser sessions, resource ownership, and administrator-only infrastructure and audit views.
+- React Flow workflow editor with immutable graphs, durable manual and scheduled runs, branching, node inspection, cancellation, and CSV and JSON outputs.
+- Structured website monitoring using historical observations, optional encrypted notification channels, in-app delivery history, and four workflow templates.
 
-Architecture and security decisions are documented in [Phase 1](docs/architecture/phase-1.md), [Phase 2](docs/architecture/phase-2.md), [Phase 3](docs/architecture/phase-3.md), [Phase 4](docs/architecture/phase-4.md), [Phase 5](docs/architecture/phase-5.md), and [Phase 6](docs/architecture/phase-6.md).
+Architecture and security decisions are documented in [Phase 1](docs/architecture/phase-1.md), [Phase 2](docs/architecture/phase-2.md), [Phase 3](docs/architecture/phase-3.md), [Phase 4](docs/architecture/phase-4.md), [Phase 5](docs/architecture/phase-5.md), [Phase 6](docs/architecture/phase-6.md), and [Phase 7](docs/architecture/phase-7.md).
+
+## Workflow automation
+
+In the signed-in workspace, open **Workflows** to build a pipeline or **Templates** to configure a sample for an owned job. **Monitoring** shows observed changes, field history and rules. **Notifications** shows in-app and optional Discord, Telegram, SMTP or HTTPS webhook deliveries. AI stays optional and is used through existing AI or hybrid job versions. [Builder and API inventory](docs/development/workflow-builder.md) · [Local demo](docs/development/workflow-demo.md) · [Security and credential rotation](docs/security/workflow-security.md) · [Benchmarks](docs/benchmarks/phase-7.md)
 
 ## Architecture
 

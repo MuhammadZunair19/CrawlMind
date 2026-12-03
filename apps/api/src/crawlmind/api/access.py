@@ -47,6 +47,32 @@ class AuditAction:
 
 
 AUDITED_ROUTES = {
+    ("POST", "/api/v1/workflows"): AuditAction("workflow.created", "workflow", None),
+    ("PATCH", "/api/v1/workflows/{workflow_id}"): AuditAction(
+        "workflow.updated",
+        "workflow",
+        "workflow_id",
+    ),
+    ("DELETE", "/api/v1/workflows/{workflow_id}"): AuditAction(
+        "workflow.archived",
+        "workflow",
+        "workflow_id",
+    ),
+    ("POST", "/api/v1/workflow-runs/{run_id}/cancel"): AuditAction(
+        "workflow.cancelled",
+        "workflow_run",
+        "run_id",
+    ),
+    ("POST", "/api/v1/notification-channels/{channel_id}/test"): AuditAction(
+        "notification.tested",
+        "notification_channel",
+        "channel_id",
+    ),
+    ("POST", "/api/v1/notification-channels/{channel_id}/rotate"): AuditAction(
+        "notification.key_rotated",
+        "notification_channel",
+        "channel_id",
+    ),
     ("POST", "/api/v1/jobs"): AuditAction("job.created", "job", None),
     ("PATCH", "/api/v1/jobs/{job_id}"): AuditAction("job.updated", "job", "job_id"),
     ("DELETE", "/api/v1/jobs/{job_id}"): AuditAction("job.archived", "job", "job_id"),

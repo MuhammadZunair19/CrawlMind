@@ -17,7 +17,7 @@ export default defineConfig({
   workers: 1,
   retries: 0,
   use: { baseURL: origin, browserName: "chromium", colorScheme: "light", actionTimeout: 12_000, viewport: { width: 1440, height: 1000 } },
-  webServer: [
+  webServer: process.env.CRAWLMIND_E2E_COMPOSE === "1" ? undefined : [
     {
       command: `"${python}" tests/e2e/server.py`,
       cwd: root,

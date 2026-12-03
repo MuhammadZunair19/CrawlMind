@@ -3,7 +3,9 @@
 from celery import Celery  # type: ignore[import-untyped]
 
 from crawlmind.config import get_settings
+from crawlmind.logging import suppress_http_request_logging
 
+suppress_http_request_logging()
 settings = get_settings()
 broker_url = (
     settings.broker_url.get_secret_value()
@@ -19,6 +21,7 @@ celery_app = Celery(
         "crawlmind.tasks.ai_tasks",
         "crawlmind.tasks.maintenance_tasks",
         "crawlmind.tasks.recovery_tasks",
+        "crawlmind.tasks.workflow_tasks",
     ],
 )
 celery_app.conf.update(
@@ -42,6 +45,8 @@ celery_app.conf.update(
         "crawlmind.execute_run": {"queue": "scraping"},
         "crawlmind.execute_recovery": {"queue": "scraping"},
         "crawlmind.execute_ai": {"queue": "ai"},
+        "crawlmind.execute_workflow_node": {"queue": "scraping"},
+        "crawlmind.deliver_notification": {"queue": "scraping"},
         "crawlmind.*maintenance*": {"queue": "maintenance"},
         "crawlmind.dispatch_schedules": {"queue": "maintenance"},
         "crawlmind.reconcile_automation": {"queue": "maintenance"},

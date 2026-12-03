@@ -66,9 +66,14 @@ Added structural failure classification, historical DOM profiles, bounded determ
 
 The backend, frontend, and isolated Compose checks passed. Live MiniLM verification remains a separate model opt-in. See the [verification log](PROGRESS.md#phase-6-verification).
 
-## Phase 7 — workflow automation
+## Phase 7 — workflow automation (complete)
 
-Add DAG validation/execution, React Flow builder, supported node lifecycle, branching, change detection, notification adapters, templates, and node-level history.
+1. Publish immutable, owner-scoped DAG versions with typed configuration and bounded graph validation. Keep canvas layout outside the execution hash.
+2. Dispatch ready nodes through the transactional outbox, reuse job execution for scraping, and resume waiting nodes from persisted child results. Verify scheduling, retries, cancellation, and stale-worker fencing.
+3. Compare complete historical observations, persist bounded outputs, and record in-app and optional encrypted-channel deliveries. Verify guarded outbound requests and ambiguous delivery accounting.
+4. Build the React Flow editor, execution graph, monitoring and notification views. Verify authenticated workflows through the browser and capture actual screens.
+
+The full backend and workflow integration suites passed, and all five browser scenarios passed against the isolated Docker stack. The migration round trip preserved Phase 6 data. Optional MiniLM verification remains deferred until the local runtime and pinned weights are available. See the [verification log](PROGRESS.md#phase-7-verification).
 
 ## Phase 8 — production and portfolio readiness
 

@@ -2,7 +2,39 @@
 
 ## Current phase
 
-Phase 6 implements accounts, backend ownership, and the Next.js workspace. Verification uses isolated PostgreSQL, Valkey, Celery, and Chromium. Live MiniLM remains pending the local weights and optional dependencies.
+Phase 7 workflow automation is complete and verified. Live MiniLM remains deferred pending the local weights and optional dependencies.
+
+## Phase 7 delivered
+
+- The authenticated API publishes immutable DAG versions, validates typed connections, and resolves each owned scraping job’s exact configuration version before execution. A separate edit revision protects graph and canvas updates.
+- Revision `20261202_06` adds workflow runs, node attempts, events, schedule occurrences, artifacts, change monitoring, and delivery history. The existing outbox and maintenance tasks coordinate cron admission, dependency waits, retries, leases, generation fences, and cooperative cancellation.
+- The React Flow editor supports typed node configuration, save and validation, version restoration, branching, and a persisted execution timeline. The workspace includes templates, change monitoring with numeric history, and optional notification channel administration.
+- Structured changes reuse Phase 2 observations. Partial and failed scrapes preserve the baseline. An integration test observed one removal with explicit full-page scope and none without it. A real 799-to-679 fixture change selected the true branch and recorded an in-app alert.
+- External channels encrypt credentials with operator-managed Fernet keys. A controlled receiver returned 503 and then 204 for the same delivery identity. Cross-account tests covered administrator accounts, foreign references, cancellation, artifact downloads, and channel access.
+
+[Architecture](docs/architecture/phase-7.md) · [Builder and API inventory](docs/development/workflow-builder.md) · [Docker and Windows fixture demo](docs/development/workflow-demo.md) · [Security](docs/security/workflow-security.md) · [Benchmarks](docs/benchmarks/phase-7.md) · [Seven browser captures](docs/screenshots/README.md#phase-7-workflow-captures)
+
+## Phase 7 verification
+
+Executed December 3, 2026 (Asia/Karachi) against disposable PostgreSQL 17.7 with pgvector 0.8.2, Valkey 9.2, Celery, and Chromium. The verification started with 48.0 GiB free on `C:` and 155.5 GiB on `E:`. Docker Engine 29.10.1 responded through the per-user Docker Desktop installation.
+
+| Check | Actual result |
+|---|---|
+| Phase 6 baseline with PostgreSQL and Valkey | 153 passed, 3 opt-in model tests skipped in 133.87 s. |
+| Full backend regression with disposable PostgreSQL and Valkey | `pytest -q --tb=short` passed 170 tests with 3 opt-in model tests skipped in 229.93 s. |
+| Workflow integration and benchmarks on a separate disposable database | `pytest -q -s tests/postgres/test_phase7_workflows.py --tb=short` passed all 6 tests in 103.23 s. The leased-worker interruption recovered with a higher generation and one child scrape. |
+| Ruff format, Ruff lint, strict mypy, pip check and compileall | Passed. Ruff checked 151 files and mypy checked 108 source files. |
+| Alembic upgrade, downgrade and re-upgrade | Verified checksums for six seeded Phase 6 rows across `20261202_05 → 20261202_06 → 20261202_05 → 20261202_06`. The account, job, version, run, extracted record, and observation were identical at every step. `alembic current` returned `20261202_06 (head)` and `alembic check` found no drift. |
+| Frontend API type check, lint, TypeScript, unit tests and production build | Passed. The final `npm run test` passed all 8 tests in 5.84 s. The local `npm run build` and the Compose frontend builds succeeded. |
+| Standard Docker Compose build and startup | `docker compose -p crawlmind-phase7-verify-runtime up -d --build --wait` passed. All required services were healthy. The migration exited successfully, readiness returned 200, and anonymous workflow access returned 401. |
+| Docker-backed Chromium | `npm --prefix apps/web run e2e` with `CRAWLMIND_E2E_COMPOSE=1` passed all 5 scenarios in 1.1 minutes. The seven workflow screenshots came from this run. |
+| Read-only PostgreSQL check after Chromium | Four successful workflow runs and one expected `ai_disabled` failure. Two CSV artifacts and one JSON artifact persisted. The 799-to-679 change, successful schedule occurrence, skipped branch, recovered attempt, in-app delivery, and webhook delivery after two attempts all persisted. |
+
+The rerun confirmed the corrected price selector and downloaded the no-change JSON report from the scheduled baseline. It exposed a test setup error when creating a hybrid job while AI was disabled. The final scenario checks that the ordinary API rejects creation and uses an authenticated fixture to seed a previously configured hybrid job. The normal worker then persists `ai_disabled`. The fixture used a local webhook receiver for both delivery attempts.
+
+Screenshot review exposed a blank workflow minimap. The graph now retains node measurements for the minimap. The final browser run verified four minimap markers in both the editor and the execution graph.
+
+MiniLM inference remains deferred. The local environment lacked `torch`, `sentence-transformers`, and the pinned snapshot. [Local model setup](docs/development/local-ai-setup.md)
 
 ## Phase 6 delivered
 

@@ -81,6 +81,50 @@ def add_execution_event(
     return event
 
 
+async def queue_version(
+    session: AsyncSession,
+    settings: Settings,
+    job: ScrapingJob,
+    version: ScrapingJobVersion,
+    *,
+    correlation_id: str,
+    idempotency_key: str | None = None,
+    trigger_type: TriggerType = TriggerType.ASYNC,
+) -> ScrapingRun:
+    """Admit a pinned version while holding the job lock, with its first outbox event."""
+    if job.archived_at is not None or not job.enabled or version.job_id != job.id:
+        raise ResourceConflictError("scraping job or version is unavailable")
+    await guard_job_verification(session, job.id)
+    if not await admit_run(session, job, settings):
+        raise ResourceConflictError("account cannot admit another execution")
+    await admit_job_ai(session, version, settings)
+    run = ScrapingRun(
+        job_id=job.id,
+        job_version_id=version.id,
+        status=RunStatus.PENDING.value,
+        trigger_type=trigger_type.value,
+        correlation_id=correlation_id[:100],
+        idempotency_key=idempotency_key,
+        submission_fingerprint=submission_fingerprint(job.id, version.id, trigger_type.value),
+        maximum_attempts=settings.maximum_execution_attempts,
+    )
+    session.add(run)
+    await session.flush()
+    add_execution_event(session, run)
+    return run
+
+
+def cancel_scraping_run(run: ScrapingRun) -> None:
+    if run.status in TERMINAL_STATUSES:
+        return
+    now = utc_now()
+    run.cancellation_requested_at = now
+    if run.status in {RunStatus.PENDING.value, RunStatus.QUEUED.value, RunStatus.RETRYING.value}:
+        run.status = RunStatus.CANCELLED.value
+        run.finished_at = now
+        run.active_attempt_id = None
+
+
 class ExecutionCoordinator:
     def __init__(self, sessions: async_sessionmaker[AsyncSession], settings: Settings) -> None:
         self._sessions = sessions
@@ -127,24 +171,16 @@ class ExecutionCoordinator:
                             "Idempotency-Key was already used for a different submission"
                         )
                     return existing, False
-            await guard_job_verification(session, job.id)
-            if not await admit_run(session, job, self._settings):
-                raise ResourceConflictError("account cannot admit another execution")
-            await admit_job_ai(session, version, self._settings)
-            run = ScrapingRun(
-                job_id=job.id,
-                job_version_id=version.id,
-                status=RunStatus.PENDING.value,
-                trigger_type=trigger_type.value,
-                correlation_id=correlation_id[:100],
-                idempotency_key=key,
-                submission_fingerprint=fingerprint,
-                maximum_attempts=self._settings.maximum_execution_attempts,
-            )
-            session.add(run)
             try:
-                await session.flush()
-                add_execution_event(session, run)
+                run = await queue_version(
+                    session,
+                    self._settings,
+                    job,
+                    version,
+                    correlation_id=correlation_id,
+                    idempotency_key=key,
+                    trigger_type=trigger_type,
+                )
                 await session.commit()
             except IntegrityError as exc:
                 await session.rollback()
@@ -290,18 +326,7 @@ class ExecutionCoordinator:
             )
             if run is None:
                 raise ResourceNotFoundError("scraping run was not found")
-            if run.status in TERMINAL_STATUSES:
-                return run
-            now = utc_now()
-            run.cancellation_requested_at = now
-            if run.status in {
-                RunStatus.PENDING.value,
-                RunStatus.QUEUED.value,
-                RunStatus.RETRYING.value,
-            }:
-                run.status = RunStatus.CANCELLED.value
-                run.finished_at = now
-                run.active_attempt_id = None
+            cancel_scraping_run(run)
             await session.commit()
             await session.refresh(run)
             return run

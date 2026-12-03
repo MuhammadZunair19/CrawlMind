@@ -36,6 +36,9 @@
 - Recovery is opt-in. Keep approval and promotion fenced, append immutable versions, and verify before declaring success. Roll back only while the promoted version is current.
 - Authenticate every account-facing API request. Scope owned data in PostgreSQL and keep system administration separate from access to user datasets.
 - Use hashed opaque sessions, strict browser origins, and CSRF validation for state-changing requests. Keep legacy data unassigned until explicitly assigned by the operator CLI.
+- Publish typed workflow DAGs as immutable versions, resolve referenced job versions at admission, and keep layout outside execution semantics. Fence node and delivery side effects by generation and keep broker messages limited to identifiers.
+- Derive monitoring baselines from authoritative successful observations and require positive evidence of full scope before emitting removals. Keep temporary output retention separate from scraping history.
+- Encrypt optional notification credentials with operator-managed keys. Validate and pin outgoing destinations, use a literal template variable allowlist, and classify unconfirmed sends without blindly repeating them.
 
 ## Quality gates
 

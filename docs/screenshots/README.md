@@ -15,4 +15,18 @@ Playwright captured these views from the production frontend and a disposable Fa
 | Administration | [Infrastructure and workers](infrastructure.png) |
 | Mobile | [375 px dark workspace](mobile-dark.png) |
 
-To repeat the capture, follow the [controlled demo guide](../development/demo-guide.md).
+## Phase 7 workflow captures
+
+Playwright captured the workflow pages during the final passing run on December 3, 2026. FastAPI and Next.js ran in the isolated Docker browser fixture stack.
+
+| Screen | Capture |
+|---|---|
+| Workflow builder | [Published CSV pipeline](workflow-builder.png) |
+| Node configuration | [Record validation settings](workflow-node-configuration.png) |
+| Workflow execution graph | [Completed pipeline and artifact](workflow-execution-graph.png) |
+| Conditional workflow | [Price drop branch and skipped branch](workflow-conditional.png) |
+| Change monitoring | [Persisted price history and change event](workflow-change-monitoring.png) |
+| Notification history | [In-app alert and retried fixture delivery](workflow-notification-history.png) |
+| Template library | [Four workflow templates](workflow-template-library.png) |
+
+To repeat the captures, follow the [Phase 6 demo](../development/demo-guide.md) or the [Phase 7 workflow demo](../development/workflow-demo.md).
