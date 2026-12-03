@@ -3,8 +3,8 @@ import { mkdir, readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 
-const fixture = "http://127.0.0.1:8830";
-const origin = "http://127.0.0.1:3030";
+const fixture = `http://127.0.0.1:${process.env.CRAWLMIND_E2E_FIXTURE_PORT || "8830"}`;
+const origin = `http://127.0.0.1:${process.env.CRAWLMIND_WEB_PORT || "3030"}`;
 const password = () => `Fixture-${randomBytes(20).toString("hex")}`;
 const account = () => ({ name: "Catalog operator", email: `catalog-${randomBytes(6).toString("hex")}@example.com`, password: password() });
 type Account = ReturnType<typeof account>;

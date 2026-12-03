@@ -7,7 +7,6 @@ from datetime import datetime, timedelta
 from typing import Any, Protocol, cast
 from uuid import UUID, uuid4
 
-import httpx
 from redis.asyncio import Redis
 from sqlalchemy import select, update
 from sqlalchemy.engine import CursorResult
@@ -60,6 +59,7 @@ from crawlmind.scraping.models import CrawlRequest, ExtractionSchema, ScrapeRequ
 from crawlmind.scraping.rate_limit import DomainRateLimiter, RateLimiter, ValkeyDomainRateLimiter
 from crawlmind.scraping.robots import HttpRobotsChecker
 from crawlmind.scraping.security import UrlSafetyPolicy, normalize_url
+from crawlmind.scraping.transport import checked_http_client
 
 
 class ScraperContextFactory(Protocol):
@@ -87,7 +87,7 @@ def production_scraper_context_factory(
                 raise UnsafeUrlError("job destination is outside the current global allowlist")
             configured_hosts = frozenset(overlap)
         policy = UrlSafetyPolicy(allowed_hosts=configured_hosts or settings.allowed_hosts)
-        client = httpx.AsyncClient(follow_redirects=False, trust_env=False)
+        client = checked_http_client(policy)
         valkey: Redis | None = None
         limiter: RateLimiter = DomainRateLimiter()
         if settings.distributed_rate_limiting and settings.broker_url is not None:
@@ -421,6 +421,8 @@ class ManualExecutionService:
                                 ownership
                             ),
                         )
+                    http_pages = sum(page.scraper == "http" for page in crawl_result.pages)
+                    browser_pages = sum(page.scraper == "browser" for page in crawl_result.pages)
                     if inspection is not None:
                         had_documents = bool(crawl_result.pages)
                         crawl_result = inspection.apply(crawl_result, extraction, configuration)
@@ -510,6 +512,8 @@ class ManualExecutionService:
                                 pages_processed=len({p.final_url for p in crawl_result.pages})
                                 if inspection is not None
                                 else len(crawl_result.pages),
+                                http_pages=http_pages,
+                                browser_pages=browser_pages,
                                 records_extracted=len(crawl_result.pages),
                                 records_inserted=inserted_count,
                                 duplicates_skipped=duplicate_count,

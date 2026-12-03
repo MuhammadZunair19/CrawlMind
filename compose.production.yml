@@ -1,0 +1,113 @@
+x-production-environment: &production-environment
+  CRAWLMIND_ENV: production
+  CRAWLMIND_AUTH_SECURE_COOKIES: "true"
+  CRAWLMIND_AUTH_ALLOWED_ORIGINS: ${CRAWLMIND_AUTH_ALLOWED_ORIGINS:?Set the exact public HTTPS origin}
+  CRAWLMIND_DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-crawlmind}:${POSTGRES_PASSWORD:?Set a strong URL-safe PostgreSQL password}@postgres:5432/${POSTGRES_DB:-crawlmind}
+  CRAWLMIND_BROKER_URL: redis://:${VALKEY_PASSWORD:?Set a strong URL-safe Valkey password}@valkey:6379/0
+
+x-production-data-client: &production-data-client
+  environment: *production-environment
+  networks: [data]
+  pids_limit: 160
+  mem_limit: 768m
+
+services:
+  postgres:
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set a strong URL-safe PostgreSQL password}
+      POSTGRES_INITDB_ARGS: "--auth-host=scram-sha-256"
+    networks: [data]
+    mem_limit: 1536m
+    pids_limit: 220
+  valkey:
+    command:
+      - /bin/sh
+      - -ec
+      - |
+        case "$$VALKEY_PASSWORD" in
+          *[!A-Za-z0-9]*|'') exit 1 ;;
+        esac
+        [ "$${#VALKEY_PASSWORD}" -ge 32 ]
+        umask 077
+        printf 'appendonly yes\nsave 60 1000\nmaxmemory 384mb\nmaxmemory-policy noeviction\nrequirepass %s\n' "$$VALKEY_PASSWORD" > /tmp/crawlmind-valkey.conf
+        exec valkey-server /tmp/crawlmind-valkey.conf
+    environment:
+      VALKEY_PASSWORD: ${VALKEY_PASSWORD:?Set a strong URL-safe Valkey password}
+    healthcheck:
+      test: ["CMD-SHELL", "VALKEYCLI_AUTH=$$VALKEY_PASSWORD valkey-cli ping | grep -qx PONG"]
+    networks: [data]
+    mem_limit: 768m
+    pids_limit: 100
+  migration:
+    <<: *production-data-client
+  api:
+    <<: *production-data-client
+    networks: !override [data, api, models, api-egress]
+  worker:
+    <<: *production-data-client
+    networks: [data, scraper]
+    shm_size: 256m
+    pids_limit: 384
+    mem_limit: 2500m
+  maintenance-worker:
+    <<: *production-data-client
+  beat:
+    <<: *production-data-client
+  outbox-dispatcher:
+    <<: *production-data-client
+  ai-worker:
+    environment: *production-environment
+    networks: [data, models]
+    mem_limit: 2500m
+    pids_limit: 256
+  ollama:
+    networks: [models]
+  web:
+    ports: !reset []
+    networks: [api, ingress]
+    mem_limit: 512m
+    pids_limit: 100
+  caddy:
+    image: caddy:2.11.9-alpine
+    environment:
+      CRAWLMIND_PUBLIC_SITE: ${CRAWLMIND_PUBLIC_SITE:?Set an HTTPS hostname}
+      CRAWLMIND_TLS_DIRECTIVE: ${CRAWLMIND_TLS_DIRECTIVE:-}
+    ports:
+      - "${CRAWLMIND_PROXY_BIND:-0.0.0.0}:${CRAWLMIND_HTTP_PORT:-80}:80"
+      - "${CRAWLMIND_PROXY_BIND:-0.0.0.0}:${CRAWLMIND_HTTPS_PORT:-443}:443"
+    volumes:
+      - ./infrastructure/docker/Caddyfile:/etc/caddy/Caddyfile:ro
+      - crawlmind-caddy-data:/data
+      - crawlmind-caddy-config:/config
+    networks: [ingress, edge]
+    depends_on:
+      web:
+        condition: service_healthy
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: ["ALL"]
+    cap_add: ["NET_BIND_SERVICE"]
+    logging:
+      driver: local
+      options:
+        max-size: "10m"
+        max-file: "3"
+    pids_limit: 120
+    mem_limit: 256m
+    restart: unless-stopped
+
+networks:
+  data:
+    internal: true
+  api:
+    internal: true
+  ingress:
+    internal: true
+  edge:
+  scraper:
+  api-egress:
+  models:
+    internal: true
+
+volumes:
+  crawlmind-caddy-data:
+  crawlmind-caddy-config:

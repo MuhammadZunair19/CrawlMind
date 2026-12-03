@@ -17,6 +17,7 @@ from crawlmind.scraping.models import ScrapeRequest, ScrapeResult
 from crawlmind.scraping.rate_limit import DomainRateLimiter, RateLimiter
 from crawlmind.scraping.robots import HttpRobotsChecker, RobotsChecker
 from crawlmind.scraping.security import UrlSafetyPolicy
+from crawlmind.scraping.transport import checked_http_client
 
 
 class HttpScraper:
@@ -33,7 +34,7 @@ class HttpScraper:
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
     ) -> None:
         self._policy = policy
-        self._client = client or httpx.AsyncClient(follow_redirects=False, trust_env=False)
+        self._client = client or checked_http_client(policy)
         self._owns_client = client is None
         self._robots = robots or HttpRobotsChecker(self._client, policy)
         self._rate_limiter = rate_limiter or DomainRateLimiter()

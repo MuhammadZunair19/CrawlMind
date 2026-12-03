@@ -1,0 +1,30 @@
+{
+	servers {
+		timeouts {
+			read_header 10s
+			read_body 30s
+			write 120s
+			idle 60s
+		}
+	}
+}
+
+{$CRAWLMIND_PUBLIC_SITE} {
+	{$CRAWLMIND_TLS_DIRECTIVE}
+	request_body {
+		max_size 512KB
+	}
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options nosniff
+		Referrer-Policy no-referrer
+		-Server
+	}
+	respond /internal/* 404
+	reverse_proxy web:3000 {
+		transport http {
+			dial_timeout 5s
+			response_header_timeout 120s
+		}
+	}
+}

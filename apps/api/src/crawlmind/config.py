@@ -1,8 +1,9 @@
 """Validated application configuration."""
 
 from functools import lru_cache
+from pathlib import Path
 from typing import Literal
-from urllib.parse import urlsplit
+from urllib.parse import unquote, urlsplit
 
 from cryptography.fernet import Fernet
 from pydantic import Field, SecretStr, field_validator, model_validator
@@ -22,9 +23,9 @@ class Settings(BaseSettings):
         hide_input_in_errors=True,
     )
 
-    env: str = "development"
+    env: Literal["development", "test", "production"] = "development"
     log_level: str = "INFO"
-    http_user_agent: str = "CrawlMind/0.1 (+https://github.com/example/crawlmind)"
+    http_user_agent: str = "CrawlMind/0.1"
     max_response_bytes: int = Field(default=10 * 1024 * 1024, ge=1024, le=100 * 1024 * 1024)
     default_timeout_seconds: float = Field(default=30.0, gt=0, le=300)
     default_requests_per_second: float = Field(default=1.0, gt=0, le=100)
@@ -121,6 +122,13 @@ class Settings(BaseSettings):
     notification_max_per_minute: int = Field(default=10, ge=1, le=120)
     notification_keys: SecretStr = SecretStr("")
     notification_allowed_hosts: str = ""
+    retention_batch_size: int = Field(default=250, ge=1, le=2000)
+    notification_detail_retention_days: int = Field(default=90, ge=1, le=3650)
+    ai_request_retention_days: int = Field(default=30, ge=1, le=3650)
+    worker_metadata_retention_days: int = Field(default=30, ge=7, le=365)
+    metrics_enabled: bool = False
+    metrics_token_file: Path | None = None
+    metrics_token: SecretStr | None = Field(default=None, exclude=True)
 
     @field_validator("notification_keys")
     @classmethod
@@ -159,6 +167,16 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def validate_automation_relationships(self) -> "Settings":
+        if self.metrics_enabled:
+            if self.metrics_token_file is not None:
+                try:
+                    value = self.metrics_token_file.read_text(encoding="utf-8").strip()
+                except (OSError, UnicodeError):
+                    raise ValueError("metrics token file cannot be read") from None
+                self.metrics_token = SecretStr(value)
+            value = self.metrics_token.get_secret_value() if self.metrics_token else ""
+            if len(value) < 32 or not value.isascii() or not value.isalnum():
+                raise ValueError("metrics require an alphanumeric bearer token of 32 characters")
         if not self.browser_origins:
             raise ValueError("configure at least one explicit browser origin")
         if self.env != "development" and not self.auth_secure_cookies:
@@ -182,6 +200,11 @@ class Settings(BaseSettings):
                 raise ValueError(
                     "browser origins must be exact HTTPS origins or loopback development origins"
                 )
+        if self.env == "production":
+            for label, url in (("database", self.database_url), ("broker", self.broker_url)):
+                password = urlsplit(url.get_secret_value()).password if url else None
+                if password is None or len(unquote(password)) < 32:
+                    raise ValueError(f"production {label} credentials require a strong password")
         if self.heartbeat_interval_seconds >= self.lease_duration_seconds:
             raise ValueError("heartbeat interval must be shorter than lease duration")
         if self.task_soft_time_limit_seconds >= self.task_time_limit_seconds:

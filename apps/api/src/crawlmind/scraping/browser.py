@@ -4,6 +4,7 @@ import time
 from contextlib import suppress
 from typing import Any
 
+from crawlmind.scraping.browser_proxy import BrowserProxy
 from crawlmind.scraping.errors import BrowserUnavailableError, RobotsDeniedError, ScrapingError
 from crawlmind.scraping.extraction import content_hash, extract
 from crawlmind.scraping.models import ScrapeRequest, ScrapeResult
@@ -44,9 +45,20 @@ class BrowserScraper:
         else:
             factory = self._playwright_factory
         playwright = browser = context = page = None
+        proxy = BrowserProxy(
+            self._policy, timeout=request.timeout_seconds, max_bytes=request.max_response_bytes
+        )
         try:
+            proxy_url = await proxy.start()
             playwright = await factory().start()
-            browser = await playwright.chromium.launch(headless=True)
+            browser = await playwright.chromium.launch(
+                headless=True,
+                proxy={"server": proxy_url, "bypass": "<-loopback>"},
+                args=[
+                    "--disable-quic",
+                    "--force-webrtc-ip-handling-policy=disable_non_proxied_udp",
+                ],
+            )
             context = await browser.new_context(
                 user_agent=self._user_agent,
                 accept_downloads=False,
@@ -67,6 +79,11 @@ class BrowserScraper:
                 await route.continue_()
 
             await page.route("**/*", safe_route)
+
+            async def reject_websocket(socket: Any) -> None:
+                await socket.close()
+
+            await context.route_web_socket("**/*", reject_websocket)
             response = await page.goto(
                 destination.url,
                 wait_until="domcontentloaded",
@@ -124,3 +141,4 @@ class BrowserScraper:
             if playwright is not None:
                 with suppress(Exception):
                     await playwright.stop()
+            await proxy.aclose()

@@ -8,7 +8,6 @@ from typing import Annotated, cast
 from uuid import UUID
 
 from fastapi import Depends, Request, Security
-from fastapi.routing import APIRoute
 from fastapi.security import APIKeyCookie
 from sqlalchemy import select, update
 
@@ -108,6 +107,12 @@ def request_actor(request: Request) -> Actor:
     return cast(Actor, request.state.actor)
 
 
+def declared_route_path(request: Request) -> str:
+    route = request.scope.get("route")
+    paths = cast(dict[int, str], request.app.state.declared_route_paths)
+    return paths.get(id(route), "unmatched")
+
+
 async def authenticate(
     request: Request,
     token: Annotated[str | None, Security(SERVICE_COOKIE)],
@@ -166,10 +171,13 @@ async def admin_only(actor: CurrentActor) -> Actor:
 Administrator = Annotated[Actor, Depends(admin_only)]
 
 
+async def audit_resource(request: Request, _actor: CurrentActor) -> None:
+    request.state.audit_action = AUDITED_ROUTES.get((request.method, declared_route_path(request)))
+
+
 async def protect_resource(request: Request, actor: CurrentActor) -> None:
     """Authorize IDs parsed from the declared route, independent of request body values."""
-    route = cast(APIRoute, request.scope["route"])
-    request.state.audit_action = AUDITED_ROUTES.get((request.method, route.path))
+    await audit_resource(request, actor)
     owner = actor.user.id
     jobs = owned_jobs(owner)
     runs = owned_runs(owner)

@@ -1,0 +1,65 @@
+{
+  "uid": "crawlmind-notifications",
+  "title": "CrawlMind · Notification delivery",
+  "schemaVersion": 39,
+  "tags": [
+    "crawlmind"
+  ],
+  "refresh": "30s",
+  "time": {
+    "from": "now-1h",
+    "to": "now"
+  },
+  "panels": [
+    {
+      "id": 1,
+      "title": "Outcomes by provider",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "crawlmind-prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "expr": "crawlmind_notification_deliveries_last_hour",
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "crawlmind-prometheus"
+          }
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "title": "Unsuccessful deliveries",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "crawlmind-prometheus"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 0,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "expr": "sum by (provider) (crawlmind_notification_deliveries_last_hour{status=~\"outcome_unknown|failed\"})",
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "crawlmind-prometheus"
+          }
+        }
+      ]
+    }
+  ]
+}

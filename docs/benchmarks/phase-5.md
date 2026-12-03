@@ -32,3 +32,7 @@ The two held-out cases eligible for repair also received one real Qwen call each
 The ambiguous development case `D_ambiguous` was also run alone, where deterministic ranking required review. Qwen returned one proposal in 16,476.36 ms. The proposal failed independent validation and the case remained unresolved. This counts as a correct abstention. To include this case in a live development run, use `--dataset tests/fixtures/phase5/development.json --live-cases 3`.
 
 All fixture cases use one URL and therefore fall below the automatic-promotion gate. Promotion precision and false promotion rate have zero denominators in this benchmark. Separate PostgreSQL integration scenarios verify explicit opt-in, successful promotion across two pages, and guarding and rolling back a failed verification run. These small samples support reproducibility rather than generalizing precision to arbitrary sites.
+
+## Phase 8 rerun on December 3, 2026
+
+Under Docker WSL2, the fixed and recovered exact record match rates reproduced at 12.50% and 75.00% on development, and 37.50% and 87.50% on the held-out set. The rerun matched five of five and two of two labelled recoverable cases respectively. Mean deterministic candidate work took 20.896 ms for development and 8.596 ms for held out. The local Ollama model list was empty, so no new model-assisted trial was recorded. The earlier result remains zero independently validated suggestions out of three. [Phase 8 results](phase-8.md)

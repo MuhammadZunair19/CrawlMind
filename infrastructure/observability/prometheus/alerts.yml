@@ -1,0 +1,51 @@
+groups:
+  - name: crawlmind
+    rules:
+      - alert: CrawlMindApiUnavailable
+        expr: up{job="crawlmind"} == 0
+        for: 2m
+        annotations:
+          summary: The API metrics endpoint cannot be scraped
+      - alert: CrawlMindDatabaseUnavailable
+        expr: crawlmind_database_up == 0
+        for: 2m
+        annotations:
+          summary: The API cannot complete the database metrics query
+      - alert: CrawlMindNoScrapingWorker
+        expr: crawlmind_workers_online{queue="scraping"} == 0
+        for: 3m
+        annotations:
+          summary: No online worker is reporting the scraping queue
+      - alert: CrawlMindOutboxStalled
+        expr: crawlmind_outbox_oldest_seconds > 120 and crawlmind_outbox_backlog > 0
+        for: 2m
+        annotations:
+          summary: Unpublished work has exceeded the dispatch age budget
+      - alert: CrawlMindExpiredLeases
+        expr: crawlmind_leases_expired > 0
+        for: 2m
+        annotations:
+          summary: Expired scraping leases remain unreconciled
+      - alert: CrawlMindSchedulerDelayed
+        expr: crawlmind_scheduler_overdue_seconds > 60
+        for: 3m
+        annotations:
+          summary: At least one enabled schedule remains overdue
+      - alert: CrawlMindScrapingFailures
+        expr: |
+          sum(crawlmind_scraping_runs_last_hour{status="failed"})
+          / sum(crawlmind_scraping_runs_last_hour{status=~"succeeded|failed|partially_succeeded"}) > 0.2
+          and sum(crawlmind_scraping_runs_last_hour{status=~"succeeded|failed|partially_succeeded"}) >= 10
+        for: 5m
+        annotations:
+          summary: Over one fifth of recent terminal scraping runs failed
+      - alert: CrawlMindRepeatedAIFailures
+        expr: sum(crawlmind_ai_operations_last_hour{status="failed",operation!="embedding"}) >= 5
+        for: 5m
+        annotations:
+          summary: At least five recent local AI operations failed
+      - alert: CrawlMindNotificationFailures
+        expr: sum(crawlmind_notification_deliveries_last_hour{status=~"failed|outcome_unknown"}) >= 5
+        for: 5m
+        annotations:
+          summary: Several recent deliveries failed or were unconfirmed

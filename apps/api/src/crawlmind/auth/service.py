@@ -3,13 +3,13 @@
 from datetime import timedelta
 from uuid import UUID
 
-from sqlalchemy import delete, func, select, text, update
+from sqlalchemy import func, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from crawlmind.auth.schemas import AdminPatch
 from crawlmind.auth.security import SecurityError, digest, new_token
 from crawlmind.config import Settings
-from crawlmind.database.accounts import RequestBucket, SecurityAudit, UserAccount, UserSession
+from crawlmind.database.accounts import SecurityAudit, UserAccount, UserSession
 from crawlmind.database.models import utc_now
 from crawlmind.jobs.errors import ResourceConflictError, ResourceNotFoundError
 
@@ -120,19 +120,3 @@ async def change_account(
         await revoke_all(session, user.id)
     await session.commit()
     return user
-
-
-async def prune_security_history(session: AsyncSession, settings: Settings) -> None:
-    now = utc_now()
-    for model, condition in (
-        (
-            SecurityAudit,
-            SecurityAudit.created_at < now - timedelta(days=settings.auth_audit_retention_days),
-        ),
-        (UserSession, UserSession.expires_at < now - timedelta(days=7)),
-    ):
-        ids = select(model.id).where(condition).limit(settings.outbox_batch_size)
-        await session.execute(delete(model).where(model.id.in_(ids)))
-    expired = select(RequestBucket.key).where(RequestBucket.expires_at < now).limit(1000)
-    await session.execute(delete(RequestBucket).where(RequestBucket.key.in_(expired)))
-    await session.commit()

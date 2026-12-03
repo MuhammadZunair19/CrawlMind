@@ -53,3 +53,7 @@ Provider responses in these demonstrations are scripted test inputs. They exerci
 | Similarity suggestions | PostgreSQL returned cosine similarity of approximately `0.995037` for the labelled same-storage fixture pair using supplied test vectors. The 256 GB negative fixture was excluded by the supplied vector geometry. No record was merged or deleted. Updating the matching record's content hash removed it from suggestions. |
 
 The vector test verifies storage and query behavior. It does not estimate model quality. The optional embedding benchmark uses the two iPhone 15 128 GB descriptions and a materially different 256 GB description, and measures the threshold's precision and recall. Live semantic accuracy, false positives, and embedding latency remain unmeasured because a local MiniLM snapshot was unavailable. Do not compare the synthetic vector score to real model output.
+
+## Phase 8 rerun on December 3, 2026
+
+The deterministic run reproduced 96.77% field F1, 85.71% exact record match, 85.71% schema validity and 100% negative-field rejection on the same six cases and seven records. Mean wall time was 56.961 ms in the Docker WSL2 environment. Ollama returned an empty model list. Torch, Sentence Transformers and the pinned MiniLM snapshot were absent. The live results above remain the earlier measured sample. [Phase 8 results](phase-8.md)

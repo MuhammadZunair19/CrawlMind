@@ -1,0 +1,73 @@
+x-monitor-logging: &monitor-logging
+  driver: local
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  api:
+    environment:
+      CRAWLMIND_METRICS_ENABLED: "true"
+      CRAWLMIND_METRICS_TOKEN_FILE: /run/secrets/metrics_token
+    secrets: [metrics_token]
+    networks: [metrics]
+  prometheus:
+    image: prom/prometheus:v3.16.0
+    profiles: [observability]
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=7d
+      - --storage.tsdb.retention.size=768MB
+    volumes:
+      - ./infrastructure/observability/prometheus:/etc/prometheus:ro
+      - crawlmind-prometheus:/prometheus
+    secrets: [metrics_token]
+    networks: [metrics, dashboards]
+    mem_limit: 512m
+    pids_limit: 100
+    logging: *monitor-logging
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: ["ALL"]
+    restart: unless-stopped
+  grafana:
+    image: grafana/grafana:13.2.1
+    profiles: [observability]
+    environment:
+      GF_SECURITY_ADMIN_USER: ${CRAWLMIND_GRAFANA_ADMIN_USER:-operator}
+      GF_SECURITY_ADMIN_PASSWORD__FILE: /run/secrets/grafana_password
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GOMAXPROCS: "2"
+    ports: ["127.0.0.1:${CRAWLMIND_GRAFANA_PORT:-3090}:3000"]
+    secrets: [grafana_password]
+    volumes:
+      - ./infrastructure/observability/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./infrastructure/observability/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - crawlmind-grafana:/var/lib/grafana
+    networks: [dashboards, grafana-access]
+    mem_limit: 512m
+    pids_limit: 256
+    logging: *monitor-logging
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: ["ALL"]
+    restart: unless-stopped
+
+secrets:
+  metrics_token:
+    file: ${CRAWLMIND_METRICS_SECRET_FILE:-./.secrets/metrics-token}
+  grafana_password:
+    file: ${CRAWLMIND_GRAFANA_PASSWORD_FILE:-./.secrets/grafana-password}
+
+networks:
+  metrics:
+    internal: true
+  dashboards:
+    internal: true
+  grafana-access:
+
+volumes:
+  crawlmind-prometheus:
+  crawlmind-grafana:

@@ -185,6 +185,9 @@ async def semantic_evaluation(settings: Settings) -> dict[str, Any]:
         math.fsum(a * b for a, b in zip(vectors[0], vector, strict=True)) for vector in vectors[1:]
     ]
     accepted = [score >= settings.semantic_similarity_threshold for score in similarities]
+    true_positives = int(accepted[0])
+    false_positives = int(accepted[1])
+    false_negatives = 1 - true_positives
     return {
         "model": settings.embedding_model,
         "revision": settings.embedding_model_version,
@@ -192,8 +195,14 @@ async def semantic_evaluation(settings: Settings) -> dict[str, Any]:
         "duration_ms": round((perf_counter() - started) * 1000, 2),
         "duplicate_similarity": similarities[0],
         "different_storage_similarity": similarities[1],
-        "precision": int(accepted[0]) / sum(accepted) if any(accepted) else None,
-        "recall": int(accepted[0]),
+        "precision": true_positives / sum(accepted) if any(accepted) else None,
+        "recall": true_positives,
+        "f1": 2 * true_positives / (2 * true_positives + false_positives + false_negatives),
+        "true_positives": true_positives,
+        "false_positives": false_positives,
+        "true_negatives": 1 - false_positives,
+        "false_negatives": false_negatives,
+        "false_positive_rate": false_positives,
         "threshold": settings.semantic_similarity_threshold,
     }
 

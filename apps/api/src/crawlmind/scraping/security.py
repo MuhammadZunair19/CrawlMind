@@ -29,15 +29,19 @@ async def system_resolver(host: str, port: int) -> set[str]:
     try:
         infos = await loop.getaddrinfo(host, port, type=socket.SOCK_STREAM)
     except socket.gaierror as exc:
-        raise UnsafeUrlError(f"destination hostname could not be resolved: {host}") from exc
+        raise UnsafeUrlError("destination hostname could not be resolved") from exc
     return {str(info[4][0]).split("%", maxsplit=1)[0] for info in infos}
 
 
 def normalize_url(url: str, *, base_url: str | None = None) -> str:
     """Return a fragment-free normalized HTTP(S) URL."""
 
-    joined = urljoin(base_url, url) if base_url else url
-    parsed = urlsplit(joined)
+    try:
+        joined = urljoin(base_url, url) if base_url else url
+        parsed = urlsplit(joined)
+        port = parsed.port
+    except ValueError as exc:
+        raise UnsafeUrlError("destination URL authority is invalid") from exc
     scheme = parsed.scheme.lower()
     host = (parsed.hostname or "").lower().rstrip(".")
     if not host:
@@ -46,7 +50,6 @@ def normalize_url(url: str, *, base_url: str | None = None) -> str:
         host = host.encode("idna").decode("ascii")
     except UnicodeError as exc:
         raise UnsafeUrlError("URL hostname is not valid IDNA") from exc
-    port = parsed.port
     default_port = (scheme == "http" and port == 80) or (scheme == "https" and port == 443)
     display_host = f"[{host}]" if ":" in host else host
     netloc = display_host if port is None or default_port else f"{display_host}:{port}"
@@ -86,8 +89,11 @@ class UrlSafetyPolicy:
         return cls(resolver=resolver, _allow_non_global_for_tests=True)
 
     async def validate(self, url: str, *, base_url: str | None = None) -> ValidatedDestination:
-        raw_url = urljoin(base_url, url) if base_url is not None else url
-        parsed_original = urlsplit(raw_url)
+        try:
+            raw_url = urljoin(base_url, url) if base_url is not None else url
+            parsed_original = urlsplit(raw_url)
+        except ValueError as exc:
+            raise UnsafeUrlError("destination URL authority is invalid") from exc
         if parsed_original.scheme.lower() not in {"http", "https"}:
             raise UnsafeUrlError("only HTTP and HTTPS destinations are allowed")
         if parsed_original.username is not None or parsed_original.password is not None:
@@ -105,7 +111,15 @@ class UrlSafetyPolicy:
         ):
             raise UnsafeUrlError("destination hostname is not on the configured allowlist")
 
+        if parsed.port == 0:
+            raise UnsafeUrlError("destination port must be greater than zero")
         port = parsed.port or (443 if parsed.scheme == "https" else 80)
+        addresses = await self.resolve_connection(host, port)
+        return ValidatedDestination(normalized, host, port, addresses)
+
+    async def resolve_connection(self, host: str, port: int) -> frozenset[str]:
+        """Validate the complete address set used for a new socket."""
+
         try:
             literal = ipaddress.ip_address(host)
             addresses = {str(literal)}
@@ -118,6 +132,10 @@ class UrlSafetyPolicy:
                 ip = ipaddress.ip_address(address)
             except ValueError as exc:
                 raise UnsafeUrlError("resolver returned an invalid IP address") from exc
-            if not self._allow_non_global_for_tests and not ip.is_global:
-                raise UnsafeUrlError(f"destination resolved to a non-public address: {ip}")
-        return ValidatedDestination(normalized, host, port, frozenset(addresses))
+            if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
+                ip = ip.ipv4_mapped
+            if not self._allow_non_global_for_tests and (
+                not ip.is_global or ip.is_multicast or ip.is_reserved
+            ):
+                raise UnsafeUrlError("destination resolved to a non-public address")
+        return frozenset(addresses)

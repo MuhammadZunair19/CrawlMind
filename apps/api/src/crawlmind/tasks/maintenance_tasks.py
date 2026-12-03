@@ -3,10 +3,10 @@
 import asyncio
 
 from crawlmind.ai.operations import OperationService
-from crawlmind.auth.service import prune_security_history
 from crawlmind.config import get_settings
 from crawlmind.database import Database
 from crawlmind.execution.recovery import reconcile_expired_leases
+from crawlmind.monitoring.retention import cleanup
 from crawlmind.recovery.service import RecoveryService
 from crawlmind.scheduling.service import ScheduleDispatcher
 from crawlmind.tasks.celery_app import celery_app
@@ -30,9 +30,8 @@ async def _with_database(operation: str) -> None:
             await OperationService(sessions, settings).reconcile()
             await RecoveryService(sessions, settings).reconcile()
             await DeliveryService(sessions, settings).reconcile()
-            await WorkflowEngine(sessions, settings).purge()
-            async with sessions() as session:
-                await prune_security_history(session, settings)
+            async with sessions() as session, session.begin():
+                await cleanup(session, settings, apply=True)
         elif operation == "heartbeat":
             async with sessions() as session:
                 await touch_worker(session, settings, worker_id=current_worker_id())

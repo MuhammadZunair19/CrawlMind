@@ -90,6 +90,43 @@ jobs:
           curl --fail http://127.0.0.1:3000/api/health
           curl --fail http://127.0.0.1:3000/api/v1/health/ready
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' http://127.0.0.1:3000/api/v1/jobs)" = 401
+      - name: Verify monitoring on the smoke topology
+        run: |
+          umask 027
+          mkdir -p .secrets
+          openssl rand -hex 32 > .secrets/metrics-token
+          openssl rand -hex 32 > .secrets/grafana-password
+          # Compose bind mounts keep the host owner. The containers use different UIDs.
+          chmod 644 .secrets/metrics-token .secrets/grafana-password
+          docker compose -p crawlmind-ci-smoke -f docker-compose.yml -f compose.observability.yml --profile observability up -d --wait
+          docker compose -p crawlmind-ci-smoke -f docker-compose.yml -f compose.observability.yml --profile observability exec -T prometheus promtool check config /etc/prometheus/prometheus.yml
+          for attempt in {1..6}; do
+            if docker exec crawlmind-ci-smoke-prometheus-1 wget -qO- 'http://127.0.0.1:9090/api/v1/query?query=crawlmind_database_up' | python -c 'import json,sys; data=json.load(sys.stdin)["data"]["result"]; sys.exit(not any(row["value"][1]=="1" for row in data))'; then
+              break
+            fi
+            test "$attempt" -lt 6
+            sleep 5
+          done
+          python - <<'PY'
+          from base64 import b64encode
+          from pathlib import Path
+          from urllib.request import Request, urlopen
+
+          password = Path(".secrets/grafana-password").read_bytes().strip()
+          headers = {"Authorization": "Basic " + b64encode(b"operator:" + password).decode()}
+          request = Request("http://127.0.0.1:3090/api/dashboards/uid/crawlmind-system", headers=headers)
+          with urlopen(request, timeout=5) as response:
+              assert response.status == 200
+          PY
+          test "$(curl --silent --output /dev/null --write-out '%{http_code}' http://127.0.0.1:3000/internal/metrics)" = 404
+      - name: Verify disposable PostgreSQL backup and restoration
+        env:
+          POSTGRES_DB: crawlmind
+        run: |
+          revision=$(docker compose -p crawlmind-ci-smoke exec -T postgres psql -XAt -U crawlmind -d "$POSTGRES_DB" -c 'SELECT version_num FROM alembic_version')
+          docker compose -p crawlmind-ci-smoke exec -T postgres createdb -U crawlmind crawlmind_backup_source_test
+          docker compose -p crawlmind-ci-smoke exec -T -e CRAWLMIND_DATABASE_URL=postgresql+asyncpg://crawlmind:crawlmind-local-only@postgres:5432/crawlmind_backup_source_test api alembic upgrade head
+          python scripts/backup_restore.py smoke --project crawlmind-ci-smoke --database crawlmind_backup_source_test --target crawlmind_backup_restore_test --archive "$RUNNER_TEMP/crawlmind.dump" --revision "$revision"
       - uses: actions/setup-node@v4
         with:
           node-version: "24"
@@ -120,5 +157,43 @@ jobs:
           CRAWLMIND_WEB_PORT: "3030"
         run: docker compose -f docker-compose.yml -f tests/e2e/compose.yml -p crawlmind-ci-browser down --volumes
       - if: always()
-        run: docker compose -p crawlmind-ci-smoke down --volumes
+        run: docker compose -p crawlmind-ci-smoke -f docker-compose.yml -f compose.observability.yml --profile observability down --volumes
+
+  security:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Scan checked-out source for secrets
+        run: docker run --rm -v "$PWD:/repo:ro" ghcr.io/gitleaks/gitleaks:v8.30.1 dir /repo --redact
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Audit the Python dependency graph and emit a local SBOM
+        run: |
+          python -m pip install -e ".[dev]"
+          python -m pip freeze --exclude crawlmind > "$RUNNER_TEMP/crawlmind-pins.txt"
+          python -m venv "$RUNNER_TEMP/audit"
+          "$RUNNER_TEMP/audit/bin/pip" install pip-audit==2.10.1 bandit==1.9.4
+          "$RUNNER_TEMP/audit/bin/pip-audit" --disable-pip --no-deps -r "$RUNNER_TEMP/crawlmind-pins.txt" -f cyclonedx-json -o "$RUNNER_TEMP/crawlmind-python.sbom.json"
+          "$RUNNER_TEMP/audit/bin/bandit" -r apps/api/src -ll -ii
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: apps/web/package-lock.json
+      - working-directory: apps/web
+        run: |
+          npm ci
+          npm audit --omit=dev --audit-level=high
+          npm sbom --omit=dev --sbom-format cyclonedx > "$RUNNER_TEMP/crawlmind-web.sbom.json"
+      - name: Report fixable high and critical container findings
+        run: |
+          docker compose -p crawlmind-ci-security build api web
+          for image in crawlmind-ci-security-api crawlmind-ci-security-web; do
+            docker image save "$image" --output "$RUNNER_TEMP/$image.tar"
+            docker run --rm -v "$RUNNER_TEMP:/scan" aquasec/trivy:0.77.0 image --input "/scan/$image.tar" --scanners vuln --ignore-unfixed --severity HIGH,CRITICAL --exit-code 1
+            rm "$RUNNER_TEMP/$image.tar"
+          done
 

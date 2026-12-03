@@ -36,6 +36,24 @@ async def test_javascript_rendered_fixture(httpserver: HTTPServer, fixture_dir: 
 
 
 @pytest.mark.browser
+async def test_browser_preserves_fixture_redirects_through_checked_proxy(
+    httpserver: HTTPServer,
+) -> None:
+    httpserver.expect_request("/redirect").respond_with_data(
+        "", status=302, headers={"Location": "/final"}
+    )
+    httpserver.expect_request("/final").respond_with_data(
+        "<main>Redirected fixture</main>", content_type="text/html"
+    )
+    scraper = BrowserScraper(UrlSafetyPolicy.for_tests(), robots=AllowAllRobotsChecker())
+    result = await scraper.scrape(
+        ScrapeRequest(url=httpserver.url_for("/redirect"), respect_robots_txt=False)
+    )
+    assert result.final_url == httpserver.url_for("/final")
+    assert "Redirected fixture" in result.html
+
+
+@pytest.mark.browser
 async def test_recovery_uses_browser_rendered_record_boundaries(httpserver: HTTPServer) -> None:
     original = """<article class='product'><h2 class='product-name'>Lens A</h2>
     <span class='product-price'>$45</span><p class='availability'>In stock</p></article>

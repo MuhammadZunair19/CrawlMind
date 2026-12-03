@@ -49,7 +49,7 @@ from crawlmind.workflows.schedules import dispatch_due as dispatch_workflows
 DATASET = Path(__file__).resolve().parents[1] / "fixtures" / "phase5" / "development.json"
 
 
-def make_app(*, origin: str) -> FastAPI:
+def make_app(*, origin: str, listener_port: int = 8830) -> FastAPI:
     url = os.environ["CRAWLMIND_TEST_DATABASE_URL"]
     if not (make_url(url).database or "").endswith("_test"):
         raise ValueError(
@@ -218,7 +218,7 @@ def make_app(*, origin: str) -> FastAPI:
     async def seed_existing_hybrid_job(payload: JobCreate, actor: CurrentActor) -> dict[str, UUID]:
         """Persist a job as if it had been created before local AI was disabled."""
         if (
-            str(payload.target_url) != "http://127.0.0.1:8830/__fixture/catalog"
+            str(payload.target_url) != f"http://127.0.0.1:{listener_port}/__fixture/catalog"
             or payload.configuration.extraction_strategy != "hybrid"
             or payload.configuration.ai_allow_fallback
         ):
@@ -359,5 +359,8 @@ if __name__ == "__main__":
     parser.add_argument("--origin", default="http://127.0.0.1:3030")
     options = parser.parse_args()
     uvicorn.run(
-        make_app(origin=options.origin), host=options.host, port=options.port, access_log=False
+        make_app(origin=options.origin, listener_port=options.port),
+        host=options.host,
+        port=options.port,
+        access_log=False,
     )

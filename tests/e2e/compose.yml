@@ -14,16 +14,24 @@ services:
     environment:
       CRAWLMIND_DATABASE_URL: postgresql+asyncpg://crawlmind:crawlmind-local-only@postgres:5432/crawlmind_test
   api:
-    command: ["python", "tests/e2e/server.py", "--host", "0.0.0.0"]
+    command:
+      - python
+      - tests/e2e/server.py
+      - --host
+      - 0.0.0.0
+      - --port
+      - "${CRAWLMIND_E2E_FIXTURE_PORT:-8830}"
+      - --origin
+      - "http://127.0.0.1:${CRAWLMIND_WEB_PORT:-3030}"
     environment:
       CRAWLMIND_TEST_DATABASE_URL: postgresql+asyncpg://crawlmind:crawlmind-local-only@postgres:5432/crawlmind_test
       CRAWLMIND_TEST_BROKER_URL: redis://valkey:6379/15
       CRAWLMIND_E2E_ADMIN_EMAIL: ${CRAWLMIND_E2E_ADMIN_EMAIL:-}
       CRAWLMIND_E2E_ADMIN_PASSWORD: ${CRAWLMIND_E2E_ADMIN_PASSWORD:-}
     volumes: ["./tests:/app/tests:ro"]
-    ports: ["127.0.0.1:8830:8830"]
+    ports: ["127.0.0.1:${CRAWLMIND_E2E_FIXTURE_PORT:-8830}:${CRAWLMIND_E2E_FIXTURE_PORT:-8830}"]
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8830/api/v1/health/ready', timeout=2)"]
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:${CRAWLMIND_E2E_FIXTURE_PORT:-8830}/api/v1/health/ready', timeout=2)"]
   web:
     environment:
-      CRAWLMIND_INTERNAL_API_URL: http://api:8830
+      CRAWLMIND_INTERNAL_API_URL: http://api:${CRAWLMIND_E2E_FIXTURE_PORT:-8830}

@@ -94,7 +94,7 @@ def _record_signal_heartbeat(sender: Any, *, status: str, force: bool = False) -
         asyncio.run(_persist_signal_heartbeat(_signal_worker_id(sender), status))
     except Exception:
         # A transient database outage must not terminate an otherwise healthy worker.
-        logger.warning("worker heartbeat persistence failed", exc_info=True)
+        logger.warning("worker heartbeat persistence failed", extra={"error_code": "heartbeat_io"})
     else:
         _last_signal_touch = now
 

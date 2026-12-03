@@ -434,7 +434,7 @@ async def test_notification_retry_uses_stable_identity_and_encrypted_credentials
     pg_sessions, harness, httpserver
 ) -> None:
     client, stranger, _job_id, sessions, settings, celery, _html, attempts, key = harness
-    secret = "phase7-fixture-secret"
+    secret = uuid4().hex
     response = await client.post(
         "/api/v1/notification-channels",
         json={

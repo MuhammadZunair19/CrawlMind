@@ -178,6 +178,8 @@ class ScrapingRun(Base):
     started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     duration_ms: Mapped[int | None] = mapped_column(BigInteger)
+    http_pages: Mapped[int | None] = mapped_column(Integer)
+    browser_pages: Mapped[int | None] = mapped_column(Integer)
     pages_processed: Mapped[int] = mapped_column(
         Integer, nullable=False, default=0, server_default=text("0")
     )

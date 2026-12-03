@@ -62,6 +62,9 @@ class FakeContext:
     async def new_page(self) -> FakePage:
         return FakePage(self.closed, self.route_outcomes)
 
+    async def route_web_socket(self, _pattern: str, _handler: Any) -> None:
+        return None
+
     async def close(self) -> None:
         self.closed.append("context")
 

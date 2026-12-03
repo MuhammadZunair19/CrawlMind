@@ -22,6 +22,11 @@ async def private_resolver(_host: str, _port: int) -> set[str]:
         "http://169.254.169.254/latest/meta-data/",
         "http://[::1]/",
         "http://metadata.google.internal/",
+        "http://224.0.0.1/",
+        "http://[ff02::1]/",
+        "http://[::ffff:127.0.0.1]/",
+        "http://example.com:0/",
+        "http://example.com:65536/",
     ],
 )
 async def test_rejects_unsafe_url_forms(url: str) -> None:

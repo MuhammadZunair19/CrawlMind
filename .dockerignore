@@ -8,3 +8,10 @@
 apps/web
 **/__pycache__
 test-results
+playwright-report
+docs/screenshots
+.secrets
+.env.*
+**/*.dump
+**/*.safetensors
+**/models

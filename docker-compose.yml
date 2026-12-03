@@ -1,7 +1,15 @@
 name: crawlmind
 
+x-logging: &bounded-logging
+  driver: local
+  options:
+    max-size: "10m"
+    max-file: "3"
+
 x-app-environment: &app-environment
   CRAWLMIND_ENV: ${CRAWLMIND_ENV:-development}
+  CRAWLMIND_LOG_LEVEL: ${CRAWLMIND_LOG_LEVEL:-INFO}
+  CRAWLMIND_DESTINATION_ALLOWLIST: ${CRAWLMIND_DESTINATION_ALLOWLIST:-}
   CRAWLMIND_DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-crawlmind}:${POSTGRES_PASSWORD:-crawlmind-local-only}@postgres:5432/${POSTGRES_DB:-crawlmind}
   CRAWLMIND_BROKER_URL: redis://valkey:6379/0
   CRAWLMIND_LEASE_DURATION_SECONDS: ${CRAWLMIND_LEASE_DURATION_SECONDS:-90}
@@ -14,8 +22,16 @@ x-app-environment: &app-environment
   CRAWLMIND_REGISTRATION_ENABLED: ${CRAWLMIND_REGISTRATION_ENABLED:-false}
   CRAWLMIND_AUTH_ALLOWED_ORIGINS: ${CRAWLMIND_AUTH_ALLOWED_ORIGINS:-http://127.0.0.1:3000,http://localhost:3000}
   CRAWLMIND_AUTH_SECURE_COOKIES: ${CRAWLMIND_AUTH_SECURE_COOKIES:-false}
+  CRAWLMIND_NOTIFICATION_KEYS: ${CRAWLMIND_NOTIFICATION_KEYS:-}
+  CRAWLMIND_NOTIFICATION_ALLOWED_HOSTS: ${CRAWLMIND_NOTIFICATION_ALLOWED_HOSTS:-}
+  CRAWLMIND_WORKFLOW_OUTPUT_RETENTION_DAYS: ${CRAWLMIND_WORKFLOW_OUTPUT_RETENTION_DAYS:-7}
+  CRAWLMIND_NOTIFICATION_DETAIL_RETENTION_DAYS: ${CRAWLMIND_NOTIFICATION_DETAIL_RETENTION_DAYS:-90}
+  CRAWLMIND_AI_REQUEST_RETENTION_DAYS: ${CRAWLMIND_AI_REQUEST_RETENTION_DAYS:-30}
+  CRAWLMIND_WORKER_METADATA_RETENTION_DAYS: ${CRAWLMIND_WORKER_METADATA_RETENTION_DAYS:-30}
+  CRAWLMIND_RETENTION_BATCH_SIZE: ${CRAWLMIND_RETENTION_BATCH_SIZE:-250}
 
 x-app-service: &app-service
+  logging: *bounded-logging
   build:
     context: .
     dockerfile: infrastructure/docker/api.Dockerfile
@@ -37,6 +53,7 @@ x-app-service: &app-service
 
 services:
   postgres:
+    logging: *bounded-logging
     image: crawlmind-postgres:17.7-vector0.8.2
     build:
       context: .
@@ -54,6 +71,7 @@ services:
     restart: unless-stopped
 
   valkey:
+    logging: *bounded-logging
     image: valkey/valkey:9.2.0-alpine
     command: ["valkey-server", "--appendonly", "yes", "--save", "60", "1000"]
     volumes: ["crawlmind-valkey:/data"]
@@ -77,6 +95,7 @@ services:
 
   api:
     <<: *app-service
+    networks: [default]
     command: ["uvicorn", "crawlmind.main:app", "--host", "0.0.0.0", "--port", "8000", "--no-access-log", "--no-proxy-headers"]
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health/ready', timeout=2)"]
@@ -86,6 +105,7 @@ services:
     restart: unless-stopped
 
   web:
+    logging: *bounded-logging
     build:
       context: ./apps/web
     environment:
@@ -176,6 +196,7 @@ services:
     restart: unless-stopped
 
   ollama:
+    logging: *bounded-logging
     image: ollama/ollama:0.23.2
     profiles: ["ai"]
     environment:
@@ -192,6 +213,7 @@ services:
     restart: unless-stopped
 
   postgres-test:
+    logging: *bounded-logging
     image: crawlmind-postgres:17.7-vector0.8.2
     build:
       context: .
@@ -210,6 +232,7 @@ services:
       retries: 10
 
   valkey-test:
+    logging: *bounded-logging
     image: valkey/valkey:9.2.0-alpine
     profiles: ["test"]
     ports: ["127.0.0.1:56379:6379"]

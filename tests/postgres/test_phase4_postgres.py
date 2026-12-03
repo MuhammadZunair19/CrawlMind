@@ -1,4 +1,5 @@
 import asyncio
+import math
 import os
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -205,6 +206,114 @@ async def test_pgvector_cosine_and_concurrent_upserts(pg_sessions, postgres_url)
         changed.content_hash = "f" * 64
         await session.commit()
         assert await similar_records(session, records[0], ["title"], settings, 10) == []
+
+
+@pytest.mark.embeddings
+@pytest.mark.skipif(
+    os.getenv("CRAWLMIND_TEST_REAL_EMBEDDINGS") != "1",
+    reason="set CRAWLMIND_TEST_REAL_EMBEDDINGS=1 with a configured local snapshot",
+)
+async def test_real_embeddings_persist_and_match_pgvector_search(
+    pg_sessions, postgres_url, login_client
+) -> None:
+    settings = Settings(
+        database_url=postgres_url,
+        broker_url=os.getenv("CRAWLMIND_TEST_BROKER_URL") or "redis://127.0.0.1:1/15",
+        ai_enabled=False,
+        embeddings_enabled=True,
+        semantic_dedup_enabled=True,
+    )
+    job, version = await seed_job(pg_sessions)
+    titles = {
+        "reference": "Apple iPhone 15 128GB Black",
+        "duplicate": "iPhone 15 by Apple, Black, 128 GB",
+        "different_storage": "Apple iPhone 15 256GB Black",
+    }
+    async with pg_sessions() as session:
+        run = ScrapingRun(
+            job_id=job,
+            job_version_id=version,
+            status="pending",
+            trigger_type="manual",
+            correlation_id="real-embeddings",
+        )
+        session.add(run)
+        await session.flush()
+        records = {
+            label: ExtractedRecord(
+                job_id=job,
+                first_seen_run_id=run.id,
+                last_seen_run_id=run.id,
+                source_url="https://example.com/",
+                canonical_source_url="https://example.com/",
+                record_key=f"{index:064d}",
+                content_hash=f"{index:064d}",
+                data={"title": title},
+                extraction_evidence={},
+                schema_version=1,
+            )
+            for index, (label, title) in enumerate(titles.items())
+        }
+        session.add_all(records.values())
+        await session.commit()
+
+    database = Database(settings)
+    try:
+        app = create_app(settings, database=database)
+        service = OperationService(pg_sessions, settings)
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url="http://testserver"
+        ) as client:
+            await login_client(client, legacy_job=job)
+            for record in records.values():
+                response = await client.post(
+                    f"/api/v1/records/{record.id}/embedding", json={"fields": ["title"]}
+                )
+                assert response.status_code == 202, response.text
+                payload = response.json()
+                await service.execute(UUID(payload["operation_id"]), 0)
+                operation = (await client.get(payload["status_url"])).json()
+                assert operation["status"] == "succeeded", operation["error_code"]
+                assert operation["model_version"] == settings.embedding_model_version
+
+            async with pg_sessions() as session:
+                vectors = {
+                    row.record_id: row.embedding
+                    for row in await session.scalars(select(RecordEmbedding))
+                }
+                assert await session.scalar(select(func.count()).select_from(ExtractedRecord)) == 3
+            assert len(vectors) == 3
+            for vector in vectors.values():
+                assert len(vector) == settings.embedding_dimensions == 384
+                assert math.hypot(*vector) == pytest.approx(1)
+
+            reference = records["reference"].id
+            scores = {
+                label: math.fsum(
+                    float(a) * float(b)
+                    for a, b in zip(vectors[reference], vectors[record.id], strict=True)
+                )
+                for label, record in records.items()
+                if record.id != reference
+            }
+            response = await client.get(
+                f"/api/v1/records/{reference}/similar", params={"fields": "title"}
+            )
+            assert response.status_code == 200, response.text
+            actual = {row["record_id"]: row["similarity"] for row in response.json()}
+            expected = {
+                str(records[label].id): score
+                for label, score in scores.items()
+                if score >= settings.semantic_similarity_threshold
+            }
+            assert actual == pytest.approx(expected, abs=1e-6)
+            print(
+                f"Canonical title cosine scores at {settings.semantic_similarity_threshold:.2f}: "
+                f"duplicate={scores['duplicate']:.6f}, "
+                f"different_storage={scores['different_storage']:.6f}"
+            )
+    finally:
+        await database.dispose()
 
 
 class FixtureScraper:

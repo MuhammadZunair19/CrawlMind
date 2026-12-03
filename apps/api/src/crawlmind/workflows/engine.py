@@ -4,7 +4,7 @@ import asyncio
 from datetime import timedelta
 from uuid import UUID
 
-from sqlalchemy import delete, select, update
+from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -536,31 +536,3 @@ class WorkflowEngine:
                             ),
                         )
                 await advance(session, self.settings, run, plan)
-
-    async def purge(self) -> None:
-        now = utc_now()
-        async with self.sessions() as session, session.begin():
-            await session.execute(
-                delete(WorkflowArtifact).where(
-                    WorkflowArtifact.id.in_(
-                        select(WorkflowArtifact.id)
-                        .where(
-                            WorkflowArtifact.expires_at <= now,
-                        )
-                        .limit(self.settings.outbox_batch_size)
-                    )
-                )
-            )
-            cutoff = now - timedelta(days=self.settings.workflow_output_retention_days)
-            eligible = (
-                select(WorkflowNodeRun.id)
-                .join(WorkflowRun)
-                .where(
-                    WorkflowRun.finished_at <= cutoff,
-                    WorkflowNodeRun.output.is_not(None),
-                )
-                .limit(self.settings.outbox_batch_size)
-            )
-            await session.execute(
-                update(WorkflowNodeRun).where(WorkflowNodeRun.id.in_(eligible)).values(output=None)
-            )

@@ -409,13 +409,20 @@ async def test_https_session_flags_and_disabled_registration(postgres_url, pg_se
         Settings(env="production")
     with pytest.raises(ValidationError, match="browser origins"):
         Settings(env="production", auth_secure_cookies=True, auth_allowed_origins="*")
+    production = {
+        "env": "production",
+        "auth_secure_cookies": True,
+        "auth_allowed_origins": "https://workspace.example.com",
+    }
+    with pytest.raises(ValidationError, match="production database credentials"):
+        Settings(**production)
+    strong = uuid4().hex
     settings = Settings(
-        database_url=postgres_url,
-        env="production",
-        auth_secure_cookies=True,
-        auth_allowed_origins="https://workspace.example.com",
+        **production,
+        database_url=f"postgresql+asyncpg://user:{strong}@postgres:5432/database",
+        broker_url=f"redis://:{uuid4().hex}@valkey:6379/0",
     )
-    database = Database(settings)
+    database = Database(Settings(database_url=postgres_url))
     try:
         app = create_app(settings, database=database)
         email = f"secure-{uuid4().hex}@example.com"

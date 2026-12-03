@@ -75,7 +75,10 @@ The backend, frontend, and isolated Compose checks passed. Live MiniLM verificat
 
 The full backend and workflow integration suites passed, and all five browser scenarios passed against the isolated Docker stack. The migration round trip preserved Phase 6 data. Optional MiniLM verification remains deferred until the local runtime and pinned weights are available. See the [verification log](PROGRESS.md#phase-7-verification).
 
-## Phase 8 — production and portfolio readiness
+## Phase 8 — production and portfolio readiness (release candidate)
 
-Add complete Compose topology, GitHub Actions, Prometheus/Grafana, E2E/performance/security validation, deployment/API documentation, and three polished demonstrations.
+1. Audit production security, database access patterns, runtime limits, and the verified Phase 7 baseline.
+2. Harden outbound connections and deployment configuration. Add private observability, bounded logs, and safe database operations.
+3. Reproduce the controlled benchmarks and four demos. Record supply-chain, regression, browser, deployment, and restoration results.
+4. Prepare the portfolio and v1.0.0 release documentation. Use the [readiness report](docs/release/v1.0.0-readiness.md) for the verified gates and remaining release limitations.
 

@@ -1,0 +1,123 @@
+{
+  "uid": "crawlmind-ai",
+  "title": "CrawlMind · AI inference",
+  "schemaVersion": 39,
+  "tags": [
+    "crawlmind"
+  ],
+  "refresh": "30s",
+  "time": {
+    "from": "now-1h",
+    "to": "now"
+  },
+  "panels": [
+    {
+      "id": 1,
+      "title": "Model availability (when enabled)",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "crawlmind-prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "expr": "crawlmind_model_available",
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "crawlmind-prometheus"
+          }
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "title": "Operations by state",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "crawlmind-prometheus"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 0,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "expr": "crawlmind_ai_operations_last_hour",
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "crawlmind-prometheus"
+          }
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "title": "Mean operation time (seconds)",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "crawlmind-prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 8,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "expr": "crawlmind_ai_mean_duration_seconds",
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "crawlmind-prometheus"
+          }
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "title": "Reported tokens",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "crawlmind-prometheus"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 8,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "expr": "crawlmind_ai_input_tokens_last_hour",
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "crawlmind-prometheus"
+          }
+        },
+        {
+          "expr": "crawlmind_ai_output_tokens_last_hour",
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "crawlmind-prometheus"
+          }
+        }
+      ]
+    }
+  ]
+}

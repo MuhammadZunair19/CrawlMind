@@ -2,7 +2,32 @@
 
 ## Current phase
 
-Phase 7 workflow automation is complete and verified. Live MiniLM remains deferred pending the local weights and optional dependencies.
+Phase 8 produced a locally verified v1.0.0 release candidate with documented limitations. Phase 7 workflow automation is complete and verified. The [readiness report](docs/release/v1.0.0-readiness.md) records the split container audit coverage and remaining limits.
+
+## Phase 8 delivered
+
+- The API now exposes optional bearer-protected Prometheus metrics, including bounded database aggregates and real API latency histograms. Alembic revision `20261203_07` records HTTP and browser engine counts on newly completed scraping runs.
+- Added the Caddy production overlay, authenticated Valkey, private infrastructure networks, log rotation, Docker storage preflight, and bounded data retention.
+- Added a checked HTTP transport and a loopback Chromium proxy, preserving URL validation through connection creation and redirects. Dependent package upgrades were verified against ownership and structured audit regressions.
+- Added eight Grafana dashboards, nine Prometheus rules, disposable backup and restore tooling, security scanning in CI, and release, benchmark, operations and portfolio documentation.
+
+## Phase 8 verification
+
+Executed December 3, 2026 on Windows with Docker Desktop. Initial free storage was approximately 36 GiB on C: and 155 GiB on E:. Previous Phase 7 services and data were preserved. Phase 8 used separate Compose projects, fixtures and disposable test databases.
+
+| Check | Observed |
+|---|---|
+| Phase 7 baseline | 170 passed, 3 model opt-ins skipped with dedicated PostgreSQL and Valkey. |
+| Phase 8 regression | The ASGI upgrade initially exposed two checks that failed. After correcting route matching and applying `20261203_07`, 178 passed and 3 model opt-ins skipped in 317.25 s. The separate workflow suite passed all 6 cases in 148.04 s. |
+| Frontend | ESLint, TypeScript, API contract synchronization, 8 unit tests and Next.js production build passed. |
+| Chromium | 5 of 5 real browser tests passed in 1.4 min on fresh, security-updated images. Confirmed actual CSV and JSON data, 799 → 679 monitoring, conditional branches, local notifications, lease recovery and authorization. Chromium inside the non-root Docker API also rendered and extracted a controlled catalog field. |
+| Standard and production topology | The isolated standard and Caddy stacks started. HTTPS readiness responded, public metrics routing returned 404, and unauthenticated Valkey access was denied. |
+| Observability | Prometheus collected database and worker metrics. Nine rules passed `promtool`. The system and worker Grafana panels issued nine successful datasource queries after adjusting the Grafana process cap. |
+| Database | A 161,409-byte populated Phase 8 archive restored to a new database at `20261203_07` with all 15 table counts matching. On a separate copy, the downgrade and upgrade preserved all preexisting fields across 15 table digests. The retention dry run and apply cleared 12 expired buckets and two old delivery bodies while preserving delivery rows and the active bucket. |
+| Security | The resolved Python graph and npm production audit reported zero known advisories. Bandit reported zero medium or high findings. Gitleaks found no current-source leaks. Its history scan flagged a confirmed fake test value. The patched frontend and Ubuntu API package scans reported zero fixable high or critical findings. The full API archive scan timed out. |
+| Optional inference | Ollama 0.23.2 returned an empty local model list. Torch, Sentence Transformers and the MiniLM snapshot were absent, so Phase 8 did not run live model inference. |
+
+[Benchmarks](docs/benchmarks/phase-8.md) · [Security audit](docs/architecture/production-readiness-audit.md) · [Backup](docs/operations/backup-and-restore.md) · [Grafana screenshots](docs/screenshots/README.md#phase-8-observability)
 
 ## Phase 7 delivered
 

@@ -1,0 +1,134 @@
+{
+  "uid": "crawlmind-api",
+  "title": "CrawlMind · API performance",
+  "schemaVersion": 39,
+  "tags": [
+    "crawlmind"
+  ],
+  "refresh": "30s",
+  "time": {
+    "from": "now-1h",
+    "to": "now"
+  },
+  "panels": [
+    {
+      "id": 1,
+      "title": "Requests per second by status",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "crawlmind-prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "expr": "sum by (status) (rate(crawlmind_api_requests_total[5m]))",
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "crawlmind-prometheus"
+          }
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "title": "Server error ratio",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "crawlmind-prometheus"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 0,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "expr": "(sum(rate(crawlmind_api_requests_total{status=~\"5..\"}[5m])) or vector(0)) / (sum(rate(crawlmind_api_requests_total[5m])) > 0)",
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "crawlmind-prometheus"
+          }
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "title": "P50, P95 and P99 response time",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "crawlmind-prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 8,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "expr": "histogram_quantile(0.5, sum by (le) (rate(crawlmind_api_request_duration_seconds_bucket[5m])))",
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "crawlmind-prometheus"
+          },
+          "legendFormat": "P50"
+        },
+        {
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(crawlmind_api_request_duration_seconds_bucket[5m])))",
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "crawlmind-prometheus"
+          },
+          "legendFormat": "P95"
+        },
+        {
+          "expr": "histogram_quantile(0.99, sum by (le) (rate(crawlmind_api_request_duration_seconds_bucket[5m])))",
+          "refId": "C",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "crawlmind-prometheus"
+          },
+          "legendFormat": "P99"
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "title": "Active requests",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "crawlmind-prometheus"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 8,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "expr": "crawlmind_api_active_requests",
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "crawlmind-prometheus"
+          }
+        }
+      ]
+    }
+  ]
+}
