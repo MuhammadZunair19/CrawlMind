@@ -37,7 +37,7 @@ The deterministic branch missed the book's optional availability value in an unl
 | Mean wall time per case | 458.0 ms | 13,748.681 ms | 5,360.554 ms |
 | Mean measured inference time on cases with a call | — | 13,256.667 ms | 7,342.750 ms |
 
-The AI-only product catalog hit `ai_call_limit`. Hybrid matched the labelled outputs including the null required price, whose record was correctly marked invalid. Model-free pgvector tests still use supplied vectors. Real semantic search, embedding quality, and embedding latency remain unverified because the local MiniLM snapshot and Python embedding dependencies were absent.
+The AI-only product catalog hit `ai_call_limit`. Hybrid matched the labelled outputs including the null required price, whose record was correctly marked invalid. This run used supplied vectors for the model-free pgvector tests. The real MiniLM results are recorded below.
 
 ## Controlled demonstrations
 
@@ -52,8 +52,23 @@ Provider responses in these demonstrations are scripted test inputs. They exerci
 | Ollama outage | Ordinary scraping succeeded. An allowed hybrid fallback retained deterministic required fields. AI-only extraction failed with `ai_unavailable`. |
 | Similarity suggestions | PostgreSQL returned cosine similarity of approximately `0.995037` for the labelled same-storage fixture pair using supplied test vectors. The 256 GB negative fixture was excluded by the supplied vector geometry. No record was merged or deleted. Updating the matching record's content hash removed it from suggestions. |
 
-The vector test verifies storage and query behavior. It does not estimate model quality. The optional embedding benchmark uses the two iPhone 15 128 GB descriptions and a materially different 256 GB description, and measures the threshold's precision and recall. Live semantic accuracy, false positives, and embedding latency remain unmeasured because a local MiniLM snapshot was unavailable. Do not compare the synthetic vector score to real model output.
+The supplied-vector test checks storage and query behavior. The real-model benchmark below uses the same two iPhone 15 128 GB descriptions and a materially different 256 GB description.
 
 ## Phase 8 rerun on December 3, 2026
 
 The deterministic run reproduced 96.77% field F1, 85.71% exact record match, 85.71% schema validity and 100% negative-field rejection on the same six cases and seven records. Mean wall time was 56.961 ms in the Docker WSL2 environment. Ollama returned an empty model list. Torch, Sentence Transformers and the pinned MiniLM snapshot were absent. The live results above remain the earlier measured sample. [Phase 8 results](phase-8.md)
+
+## Real offline MiniLM on December 4, 2026
+
+Ran `pytest -q -s -m embeddings --tb=short` and `python -m crawlmind.ai.evaluation --embeddings` on Windows 11 with an Intel Core i5-12450H, CPU PyTorch `2.12.0+cpu`, Sentence Transformers `5.5.1` and Transformers `5.25.1`. The run loaded the local `sentence-transformers/all-MiniLM-L6-v2` safetensors snapshot at revision `1110a243fdf4706b3f48f1d95db1a4f5529b4d41` with Hugging Face and Transformers offline mode enabled.
+
+Both opt-in tests passed in 51.56 seconds. The PostgreSQL integration test submitted embedding operations through the authenticated API, executed them through the operation service, verified three persisted 384-dimensional unit vectors, and compared the pgvector and API cosine results with independently calculated vector scores.
+
+| Comparison | Raw title benchmark | Stored record title field |
+|---|---:|---:|
+| Same 128 GB iPhone with reordered description | 0.913546 | 0.960558 |
+| 256 GB iPhone with otherwise matching description | 0.977687 | 0.988853 |
+
+At the configured 0.90 threshold, the one positive and one negative pair yielded one true positive, one false positive, zero true negatives and zero false negatives. Precision was 50%, recall was 100%, and F1 was 66.67%. The false-positive rate was 1 out of 1 for this fixture. The raw-title benchmark took 26.343 seconds for a cold model load and three separate encodings.
+
+The different-storage record outranked the duplicate in both comparisons. On these pairs, any cosine threshold that retains the true match also retains the false match. MiniLM similarity is an advisory signal. Exact record identity remains authoritative. [Offline setup](../development/local-ai-setup.md#offline-sentence-transformers-embeddings)

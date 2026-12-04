@@ -44,7 +44,9 @@ An isolated transaction added 300 synthetic heartbeats to a restored fixture dat
 | Recovery development set | Exact record match 12.5% fixed and 75% recovered. All five recoverable cases matched, with one correct abstention. Candidate generation mean 20.896 ms. |
 | Recovery held-out set | Exact record match 37.5% fixed and 87.5% recovered. Both recoverable cases matched. Candidate generation mean 8.596 ms. |
 
-The fixture comparisons exclude AI unless explicitly enabled. The earlier run with installed Qwen recorded 100% hybrid field F1 and 66.67% AI-only field F1. Independent recovery rejected all three prior live suggestions. The Phase 8 workstation had an empty Ollama model list, so new inference and recovery accuracy measurements were unavailable. MiniLM weights and runtime packages were absent. These limitations also apply to embedding timing and false-positive measurements.
+The fixture comparisons exclude AI unless explicitly enabled. The earlier run with installed Qwen recorded 100% hybrid field F1 and 66.67% AI-only field F1. Independent recovery rejected all three prior live suggestions. The Phase 8 workstation had an empty Ollama model list, so no new Ollama inference or recovery accuracy measurements were recorded.
+
+The December 4 MiniLM follow-up passed both real offline CPU tests, including pgvector persistence and retrieval. On one true duplicate and one different-storage pair, at the default 0.90 threshold it measured 50% precision, 100% recall, 66.67% F1 and one false positive. The raw-title benchmark took 26.343 seconds, including cold model load. [Full MiniLM measurements](phase-4.md#real-offline-minilm-on-december-4-2026)
 
 - [Phase 4 extraction](phase-4.md)
 - [Phase 5 recovery](phase-5.md)

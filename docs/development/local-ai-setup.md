@@ -43,9 +43,10 @@ CRAWLMIND_SEMANTIC_DEDUP_ENABLED=true
 
 Use the local absolute directory for native Python. An operator-installed GPU PyTorch build can use a device such as `cuda:0`. After content or model revision changes, queue a fresh embedding. `similar` compares only current vectors in the same job with the same model revision and comparison fields.
 
-The following PowerShell commands explicitly install MiniLM and run its offline test. The pinned snapshot download selects the safetensors weights and required configuration files. [Hugging Face CLI](https://huggingface.co/docs/huggingface_hub/guides/cli) · [MiniLM snapshot](https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2/tree/1110a243fdf4706b3f48f1d95db1a4f5529b4d41)
+The following PowerShell commands install CPU-only PyTorch and the project's pinned Sentence Transformers extra. The snapshot download selects the safetensors weights and required configuration files. Keep the downloads outside Git. [PyTorch CPU wheels](https://download.pytorch.org/whl/cpu/torch/) · [Hugging Face CLI](https://huggingface.co/docs/huggingface_hub/guides/cli) · [MiniLM snapshot](https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2/tree/1110a243fdf4706b3f48f1d95db1a4f5529b4d41)
 
 ```powershell
+.\.venv\Scripts\python.exe -m pip install --index-url https://download.pytorch.org/whl/cpu --extra-index-url https://pypi.org/simple "torch==2.12.0+cpu"
 .\.venv\Scripts\python.exe -m pip install -e ".[dev,embeddings]"
 $revision = "1110a243fdf4706b3f48f1d95db1a4f5529b4d41"
 $snapshot = Join-Path $env:LOCALAPPDATA "CrawlMind\models\all-MiniLM-L6-v2"
@@ -57,12 +58,19 @@ $env:CRAWLMIND_EMBEDDING_MODEL_DIRECTORY = $snapshot
 $env:CRAWLMIND_EMBEDDING_MODEL_VERSION = $revision
 $env:CRAWLMIND_EMBEDDINGS_ENABLED = "true"
 $env:CRAWLMIND_TEST_REAL_EMBEDDINGS = "1"
-.\.venv\Scripts\python.exe -m pytest -m embeddings
+$env:HF_HUB_OFFLINE = "1"
+$env:TRANSFORMERS_OFFLINE = "1"
+docker compose -p crawlmind-minilm-verify --profile test up -d --wait postgres-test
+$env:CRAWLMIND_TEST_DATABASE_URL = "postgresql+asyncpg://crawlmind_test:crawlmind-test-only@127.0.0.1:55432/crawlmind_test"
+.\.venv\Scripts\python.exe -m pytest -q -s -m embeddings
+.\.venv\Scripts\python.exe -m crawlmind.ai.evaluation --embeddings
 ```
+
+Use an isolated Compose project and a free loopback port. The PostgreSQL test database name must end in `_test`. The opt-in tests cover offline encoding and the authenticated embedding operation, including durable normalized vectors and pgvector cosine search. The benchmark compares one labelled duplicate and one near match with different storage. It reports precision, recall, F1 and false-positive counts for that fixture.
 
 ## API examples
 
-Sign in and initialize `$origin`, `$crawlSession`, and `$writeHeaders` as in the [authenticated API example](../../README.md#api-example).
+Use your local workspace origin for `$origin`. Sign in to get a workspace session and use that session with the CSRF header for requests that change state. [Authenticated API example](../../README.md#authenticated-api-example)
 
 ```powershell
 $base = "$origin/api/v1"

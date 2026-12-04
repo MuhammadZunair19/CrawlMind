@@ -13,7 +13,7 @@ docker compose --profile test stop postgres-test valkey-test
 
 The lifecycle test runs A, switches to B, and observes a failed run. It reviews the two-record candidate, approves it, and runs verification under a new immutable version. The automatic-promotion test uses two distinct catalog pages. Its failure variant removes the required price before verification and checks that a third version restores the prior configuration. Additional cases cover stale approval, duplicate delivery, interruption, genuine missing data, dynamic rendering, malicious page content, and a local AI outage.
 
-On an authenticated workspace with a permitted destination, configure the job with deterministic extraction and `configuration.record_container` plus stable `identity_fields` for repeated records. Enable review and execute a successful run before reproducing the site change. Initialize the session and write headers as in the [authenticated API example](../../README.md#api-example).
+On an authenticated workspace with a permitted destination, configure the job with deterministic extraction and `configuration.record_container` plus stable `identity_fields` for repeated records. Enable review and execute a successful run before reproducing the site change. Initialize the session and write headers as in the [authenticated API example](../../README.md#authenticated-api-example).
 
 ```powershell
 $api = "$origin/api/v1"

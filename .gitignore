@@ -22,3 +22,5 @@ playwright-report/
 *.tsbuildinfo
 .secrets/
 *.dump
+docs/portfolio/media/crawlmind-demo.mp4
+docs/portfolio/media/crawlmind-demo-poster.jpg

@@ -296,6 +296,19 @@ async def test_real_embeddings_persist_and_match_pgvector_search(
                 for label, record in records.items()
                 if record.id != reference
             }
+            async with pg_sessions() as session:
+                cosine = 1 - RecordEmbedding.embedding.cosine_distance(vectors[reference])
+                stored_scores = {
+                    record_id: float(score)
+                    for record_id, score in await session.execute(
+                        select(RecordEmbedding.record_id, cosine).where(
+                            RecordEmbedding.record_id != reference
+                        )
+                    )
+                }
+            assert stored_scores == pytest.approx(
+                {records[label].id: score for label, score in scores.items()}, abs=1e-6
+            )
             response = await client.get(
                 f"/api/v1/records/{reference}/similar", params={"fields": "title"}
             )

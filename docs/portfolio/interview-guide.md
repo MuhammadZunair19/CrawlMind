@@ -20,5 +20,5 @@
 18. **How are tenant boundaries enforced?** A valid opaque session identifies an account. SQL queries scope object ownership, including nested data and exports. Admin access governs system functions separately.
 19. **Why use both push-style logs and a metrics scrape?** Logs preserve internal identifiers for investigation. Prometheus exposes bounded labels and time-series aggregations, including persisted state shared by distributed workers.
 20. **How are ambiguous sends handled?** A timed-out or interrupted send may already have reached the provider. Preserve the ambiguous state instead of automatically repeating the same side effect.
-21. **What does pgvector verify today?** Controlled integration verifies persistence and cosine search with supplied vectors. Actual MiniLM inference needs its runtime, weights and a labelled evaluation.
+21. **What did the real MiniLM test verify?** CPU inference produced normalized 384-dimensional vectors that persisted in pgvector and matched the similarity API's cosine results. The labelled fixture suggested a different-storage phone, so similarity remains advisory.
 22. **What do the benchmark numbers support?** Repeatability on the documented fixtures, hardware and concurrency. The held-out benchmark covers six cases, and the short load test reports observed latency without estimating production saturation.

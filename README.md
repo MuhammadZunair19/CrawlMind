@@ -1,109 +1,114 @@
 # CrawlMind
 
-<img src="apps/web/src/app/icon.svg" alt="CrawlMind logo" width="58" height="58">
+<img src="apps/web/src/app/icon.svg" alt="CrawlMind logo" width="54" height="54">
 
-**Self-hosted web scraping, selector recovery and workflow automation.** Built by Muhammad Zunair.
+CrawlMind is a self-hosted platform for web scraping, selector recovery, and workflow automation. It extracts typed records from static and JavaScript-rendered pages, tracks changes, and exports data as CSV or JSON.
 
-Sites change even when the data you need stays the same. CrawlMind tracks the selectors and job version behind each observation, lets you review selector repairs against evidence, and runs workflows that export data or respond to meaningful changes.
+## Start locally with Docker
 
-![CrawlMind workspace overview](docs/screenshots/dashboard.png)
+Install Docker Desktop on Windows, or Docker Engine with the Compose plugin on Linux. Start Docker and open a terminal in the repository root. On Windows, this checkout is at `E:\CrawlMind`.
 
-## What it does
+If Python is installed on the host, run `python scripts/preflight.py --port 3000` to check Docker, disk space, and the local web port. Docker builds and runs the application, database, broker, and workers.
 
-- Fetch static and JavaScript-rendered pages using HTTPX or Playwright. Extract typed data with CSS or XPath.
-- Queue jobs and cron schedules with Celery and Valkey. Use PostgreSQL for version history, idempotency, worker leases, retries and record provenance.
-- Review validated selector repairs, approve an immutable configuration version and verify it with a fresh run. Guarded rollback preserves the configuration history.
-- Publish typed workflows with a React Flow editor. Compare observations, branch on changes, export CSV or JSON, and receive in-app or optional external notifications.
-- Use account-scoped jobs, runs, exports and workflow data. Inspect infrastructure from an administrator workspace.
-- Enable local Ollama only when needed. Optional MiniLM similarity requires a separate offline installation.
-
-| Workflow editor | Selector recovery |
-|---|---|
-| ![Workflow editor](docs/screenshots/workflow-builder.png) | ![Selector comparison](docs/screenshots/selector-comparison.png) |
-
-## Architecture
-
-```mermaid
-flowchart LR
-    Browser --> Web[Next.js workspace]
-    Web --> API[FastAPI]
-    API --> Postgres[(PostgreSQL and pgvector)]
-    Postgres --> Dispatcher[Outbox dispatcher]
-    Dispatcher --> Valkey[(Valkey)]
-    Valkey --> Workers[Celery workers]
-    Workers --> Postgres
-    Workers --> Guard[Checked HTTPX and Chromium egress]
-    Workers -. optional .-> Ollama[Local Ollama]
-    Prometheus -. private scrape .-> API
-    Grafana --> Prometheus
-```
-
-The stack uses Python 3.12, FastAPI, SQLAlchemy, Alembic, PostgreSQL 17 with pgvector, Celery, Valkey, HTTPX, Playwright, Next.js, TypeScript and React Flow. LangGraph coordinates local model extraction. Caddy, Prometheus and Grafana are optional overlays. [Architecture and tradeoffs](docs/architecture/overview.md)
-
-## Quick start
-
-Install Docker Engine or Docker Desktop with Compose. Check the host port and storage before building.
-
-```shell
-python scripts/preflight.py --port 3000
+```sh
+docker compose config --quiet
 docker compose up -d --build --wait
-docker compose exec api python -m crawlmind.auth.cli create-admin --email operator@example.com --name Operator
+docker compose ps
 ```
 
-Open the workspace at `http://127.0.0.1:3000` and sign in with the operator credentials you set. Registration is disabled by default. Configure it deliberately for a shared deployment.
+On the first run, create an administrator. The command prompts for a password twice.
+
+```sh
+docker compose exec api python -m crawlmind.auth.cli create-admin --email operator@example.com --name "Local operator"
+```
+
+Open [CrawlMind](http://127.0.0.1:3000/login) and sign in with the email and password you chose. Registration, Ollama, and MiniLM are off by default.
+
+### Run your first scrape
+
+1. Open **Scraping jobs → New job**. Enter a public URL you’re authorized to scrape and choose an extraction mode.
+2. Add a field with a CSS selector or XPath, preview the extraction, and save the job.
+3. Queue a run and open **Executions** to see its status. Inspect and export the records in **Data explorer**.
+
+Use the [controlled workflow demo](docs/development/workflow-demo.md) to try price monitoring, branching, and notifications against a local fixture.
+
+### Logs, restart, and stop
+
+| Task | Command |
+|---|---|
+| See container status | `docker compose ps` |
+| Follow API and worker logs | `docker compose logs --tail 100 -f api web worker` |
+| Restart stopped services | `docker compose up -d --wait` |
+| Rebuild after source changes | `docker compose up -d --build --wait` |
+| Stop the stack and retain named volumes | `docker compose down` |
+
+The frontend health endpoint is `/api/health`. The backend readiness endpoint is `/api/v1/health/ready`. Both are available on the workspace origin.
+
+For local overrides, create a `.env` from [`.env.example`](.env.example) if you need one. Keep your existing `.env` when upgrading. These settings move the local workspace to port 3001.
+
+```dotenv
+CRAWLMIND_WEB_PORT=3001
+CRAWLMIND_AUTH_ALLOWED_ORIGINS=http://127.0.0.1:3001
+```
+
+The local Compose defaults are intended for a loopback workspace. Use the [HTTPS deployment guide](docs/operations/production.md) to run a shared instance.
 
 ## Windows development
 
-Run from the repository root in PowerShell. Python 3.12, Node.js 24, Docker Desktop, and an installed Chromium browser support the full development checks.
+Use Python 3.12 and Node.js 24. If you already have a project virtual environment, reuse it and run the install commands inside it.
 
 ```powershell
 py -3.12 -m venv .venv
-.\.venv\Scripts\Activate.ps1
-python -m pip install -e ".[dev]"
-python -m playwright install chromium
-npm --prefix apps/web ci
-docker compose --profile test up -d --wait postgres-test valkey-test
-$env:CRAWLMIND_TEST_DATABASE_URL='postgresql+asyncpg://crawlmind_test:crawlmind-test-only@127.0.0.1:55432/crawlmind_test'
-$env:CRAWLMIND_TEST_BROKER_URL='redis://127.0.0.1:56379/15'
-ruff format --check .
-ruff check .
-mypy apps/api/src
-pytest
+.\.venv\Scripts\python.exe -m pip install -e ".[dev]"
+.\.venv\Scripts\python.exe -m playwright install chromium
+npm.cmd --prefix apps/web ci
 ```
 
-For the real browser regression use the disposable Compose fixture overlay. The [workflow demo](docs/development/workflow-demo.md) documents the launch, credentials and screenshot options. The [frontend setup](docs/development/frontend-setup.md) covers native development.
+Run backend tests with disposable PostgreSQL and Valkey. These commands assume loopback ports 55432 and 56379 are free.
 
-## Deployment and operations
+```powershell
+docker compose -p crawlmind-tests --profile test up -d --wait postgres-test valkey-test
+$env:CRAWLMIND_TEST_DATABASE_URL='postgresql+asyncpg://crawlmind_test:crawlmind-test-only@127.0.0.1:55432/crawlmind_test'
+$env:CRAWLMIND_TEST_BROKER_URL='redis://127.0.0.1:56379/15'
+.\.venv\Scripts\python.exe -m pytest
+docker compose -p crawlmind-tests --profile test down
+```
 
-- [Production-style HTTPS with Caddy](docs/operations/production.md)
+For native API and frontend startup, see [frontend development](docs/development/frontend-setup.md#native-development). For the browser integration tests, use the [disposable workflow stack](docs/development/workflow-demo.md).
+
+## Optional AI and deployment
+
+- [Local Ollama and offline MiniLM setup](docs/development/local-ai-setup.md). MiniLM provides advisory similarity suggestions. The offline CPU and pgvector tests passed, and the labelled fixture exposed a false positive at the default threshold. [MiniLM benchmark](docs/benchmarks/phase-4.md#real-offline-minilm-on-december-4-2026)
+- [Production-style HTTPS deployment](docs/operations/production.md)
 - [Prometheus and Grafana](docs/operations/observability.md)
-- [Backup and disposable restore](docs/operations/backup-and-restore.md)
-- [Retention and cleanup](docs/operations/retention.md)
-- [Windows storage and troubleshooting](docs/operations/troubleshooting.md)
+- [PostgreSQL backup and restore](docs/operations/backup-and-restore.md)
+- [Storage and troubleshooting](docs/operations/troubleshooting.md)
 
-The versioned API is under `/api/v1`. The backend exposes its OpenAPI document at `/openapi.json` and interactive API docs at `/docs` when accessed directly through a private development endpoint. Browser mutations require the authenticated session, matching origin and the CSRF header. Use the [generated TypeScript contracts](apps/web/src/lib/api.generated.ts) for exact payloads.
+## Authenticated API example
 
-## Demonstrations
+The API is under `/api/v1` on the workspace origin. This PowerShell example signs in and retains the CSRF header for subsequent write requests.
 
-1. Scrape a fixture catalogue asynchronously and inspect its actual CSV and JSON exports.
-2. Change a price selector, review evidence, approve the repair and verify the appended job version.
-3. Run a price baseline, change 799 to 679, and inspect the chosen branch and in-app receipt.
-4. Stop a disposable worker and observe lease recovery and consistent persisted data.
+```powershell
+$origin = 'http://127.0.0.1:3000'
+$credential = Get-Credential -UserName 'operator@example.com' -Message 'CrawlMind login'
+$loginBody = @{
+    email = $credential.UserName
+    password = $credential.GetNetworkCredential().Password
+} | ConvertTo-Json
 
-[Four reproducible demos](docs/development/portfolio-demos.md) · [Screenshot gallery](docs/screenshots/README.md)
+Invoke-RestMethod "$origin/api/v1/auth/login" -Method Post -ContentType 'application/json' `
+    -Headers @{ Origin = $origin } -Body $loginBody -SessionVariable crawlSession | Out-Null
 
-## Measurements and verification
+$csrf = $crawlSession.Cookies.GetCookies([uri]$origin)['crawlmind_csrf'].Value
+$writeHeaders = @{ Origin = $origin; 'X-CSRF-Token' = $csrf }
 
-- The Phase 8 deterministic extraction rerun matched 85.71% of exact records and reached 96.77% field F1 on six fixture cases. An earlier live Ollama run measured 100% hybrid field F1 and 66.67% AI-only field F1 on that same sample. [Extraction benchmark](docs/benchmarks/phase-4.md)
-- Deterministic selector recovery improved exact record match from 37.5% to 87.5% on six held-out cases. Earlier live Ollama recovery produced three suggestions across the sampled cases. None passed independent validation. [Recovery benchmark](docs/benchmarks/phase-5.md)
-- Five Phase 8 Chromium scenarios passed against a disposable Compose fixture stack. The release report records the backend, frontend, runtime and database checks and the outstanding gates. [v1.0.0 readiness](docs/release/v1.0.0-readiness.md)
+Invoke-RestMethod "$origin/api/v1/jobs" -WebSession $crawlSession
+```
 
-## Security and limits
+When running the API directly, Swagger and OpenAPI are available on its private development port at `/docs` and `/openapi.json`. The Compose frontend forwards versioned API routes.
 
-The application checks destination addresses, constrains crawl scope, validates browser origins and scopes application data by owner. PostgreSQL holds credentials only as required by the relevant boundary, including hashes for sessions and encrypted external notification settings. Outbound connections, model inputs and candidate selectors have independent validation.
+## Project resources
 
-Deploy network-level egress restrictions if a compromised process must be contained. The benchmark workload is intentionally small. Live MiniLM inference and embedding quality remain unverified without a local installation. The [local AI guide](docs/development/local-ai-setup.md) explains how to configure optional Ollama and offline embeddings. Future work includes larger representative workloads and stronger host-level egress isolation. [Security audit](docs/architecture/production-readiness-audit.md)
+[Architecture](docs/architecture/overview.md) · [Demos](docs/development/portfolio-demos.md) · [Screenshots](docs/screenshots/README.md) · [Benchmarks](docs/benchmarks/phase-8.md) · [Release readiness](docs/release/v1.0.0-readiness.md)
 
-## Contributing and license
-
-CrawlMind is maintained by Muhammad Zunair. See [CONTRIBUTING.md](CONTRIBUTING.md), [SECURITY.md](SECURITY.md) and the existing [MIT license](LICENSE).
+Built by Muhammad Zunair. [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [MIT license](LICENSE)

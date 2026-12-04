@@ -25,9 +25,15 @@ Executed December 3, 2026 on Windows with Docker Desktop. Initial free storage w
 | Observability | Prometheus collected database and worker metrics. Nine rules passed `promtool`. The system and worker Grafana panels issued nine successful datasource queries after adjusting the Grafana process cap. |
 | Database | A 161,409-byte populated Phase 8 archive restored to a new database at `20261203_07` with all 15 table counts matching. On a separate copy, the downgrade and upgrade preserved all preexisting fields across 15 table digests. The retention dry run and apply cleared 12 expired buckets and two old delivery bodies while preserving delivery rows and the active bucket. |
 | Security | The resolved Python graph and npm production audit reported zero known advisories. Bandit reported zero medium or high findings. Gitleaks found no current-source leaks. Its history scan flagged a confirmed fake test value. The patched frontend and Ubuntu API package scans reported zero fixable high or critical findings. The full API archive scan timed out. |
-| Optional inference | Ollama 0.23.2 returned an empty local model list. Torch, Sentence Transformers and the MiniLM snapshot were absent, so Phase 8 did not run live model inference. |
+| Optional inference | The original verification host reported an empty Ollama model list. The December 4 MiniLM follow-up passed both real offline CPU tests. |
 
 [Benchmarks](docs/benchmarks/phase-8.md) · [Security audit](docs/architecture/production-readiness-audit.md) · [Backup](docs/operations/backup-and-restore.md) · [Grafana screenshots](docs/screenshots/README.md#phase-8-observability)
+
+### MiniLM verification follow-up
+
+On December 4, 2026 (Asia/Karachi), `pytest -q -s -m embeddings --tb=short` passed both opted-in tests in 51.56 seconds. The run used CPU PyTorch 2.12.0, Sentence Transformers 5.5.1 and the pinned local safetensors snapshot with offline flags enabled. It verified authenticated submission and successful execution, three normalized 384-dimensional vectors persisted in disposable PostgreSQL, and cosine results from the pgvector search and similarity API. The disposable database migrated to `20261203_07` and downgraded to base during fixture teardown.
+
+The separate real-model benchmark measured 50% precision, 100% recall and 66.67% F1 at the default 0.90 threshold. Both the true duplicate and the different-storage phone were suggested. The different-storage phone scored higher than the true duplicate in both raw-title and stored-record comparisons. The result covers one positive and one negative pair. [Measured MiniLM results](docs/benchmarks/phase-4.md#real-offline-minilm-on-december-4-2026)
 
 ## Phase 7 delivered
 
@@ -59,7 +65,7 @@ The rerun confirmed the corrected price selector and downloaded the no-change JS
 
 Screenshot review exposed a blank workflow minimap. The graph now retains node measurements for the minimap. The final browser run verified four minimap markers in both the editor and the execution graph.
 
-MiniLM inference remains deferred. The local environment lacked `torch`, `sentence-transformers`, and the pinned snapshot. [Local model setup](docs/development/local-ai-setup.md)
+The Phase 7 run deferred MiniLM inference because the runtime dependencies and pinned snapshot were absent. The December 4 follow-up verified it. [MiniLM follow-up](#minilm-verification-follow-up)
 
 ## Phase 6 delivered
 
@@ -93,7 +99,7 @@ Chromium exercised registration and login, wizard-driven job creation, real asyn
 
 Early checks caught fixture assumptions around raw versus stored schema snapshots, objects accessed after a closed transaction, and an already persisted dead letter. The browser check exposed ambiguous select labels, which now use explicit accessible names. The final backend and browser runs include regressions for these behaviors.
 
-Live model inference is optional. The Phase 6 browser and container checks used AI disabled. Prior live Qwen measurements are recorded below. MiniLM verification still needs `sentence-transformers==5.5.1`, PyTorch, and the pinned local safetensors snapshot. [Installation commands](docs/development/local-ai-setup.md)
+The Phase 6 browser and container checks used AI disabled. Prior live Qwen measurements are recorded below. Offline MiniLM was verified in the December 4 follow-up. [MiniLM follow-up](#minilm-verification-follow-up)
 
 Verification cleanup removed the isolated smoke project, its two labelled volumes, and the tmpfs-backed test containers. Existing user volumes and unrelated services were preserved.
 
@@ -108,7 +114,7 @@ The Phase 7 boundary is the account-scoped job, execution, and outbox APIs. Pers
 - PostgreSQL owns attempt generation, lease, retry state, and audit history. The existing transactional outbox and Celery queues handle retry, delivery, cancellation, and verification. The API exposes policy, status, candidates, events, approval, rejection, cancellation, retry, restore, and metrics.
 - Local fixtures exercise class renames, scoped multi-record recovery, semantic look-alikes, ambiguity, missing data, dynamic content, worker interruption, and prompt injection. CI runs the model-free benchmark alongside the existing PostgreSQL and Valkey tests.
 
-See the [architecture and limits](docs/architecture/phase-5.md), [API inventory](README.md#selector-recovery), [Windows and Docker demonstrations](docs/development/self-healing-demo.md), and [fixture benchmark](docs/benchmarks/phase-5.md).
+See the [architecture and limits](docs/architecture/phase-5.md), [authenticated API setup](README.md#authenticated-api-example), [Windows and Docker demonstrations](docs/development/self-healing-demo.md), and [fixture benchmark](docs/benchmarks/phase-5.md).
 
 ## Phase 5 verification
 
@@ -142,7 +148,7 @@ The typed API and version/audit links can support the Phase 6 dashboard. Shared 
 
 On 2026-11-28 (Asia/Karachi), Ollama 0.23.2 served the installed `qwen3:4b` snapshot. Two opt-in tests passed, covering structured schema generation, executed selector proposals, evidence-grounded extraction, and rejection of unsupported values. The six-case live evaluation measured field F1 of 96.77% for deterministic, 66.67% for AI-only, and 100% for hybrid extraction. Hybrid mean case wall time was 5,360.55 ms. The real-model run left all negative cases empty.
 
-MiniLM weights and optional Python dependencies were unavailable. The existing database tests use supplied vectors. Model-generated dimensions, persistence, and semantic similarity remain pending. No model weights were downloaded. See the [measured evaluation](docs/benchmarks/phase-4.md) and [pinned MiniLM installation and test commands](docs/development/local-ai-setup.md).
+MiniLM weights and optional Python dependencies were unavailable during that run, so the database tests used supplied vectors. The December 4 follow-up used real model-generated vectors. [Measured evaluation](docs/benchmarks/phase-4.md#real-offline-minilm-on-december-4-2026)
 
 ## Phase 4 delivered
 

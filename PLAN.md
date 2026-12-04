@@ -49,9 +49,9 @@ Implemented and verified PostgreSQL, async SQLAlchemy 2, Alembic, scraping-job C
 
 Implemented and verified Celery 5.7 with Valkey 9.2, a transactional outbox, asynchronous/idempotent submission, PostgreSQL leases and fencing, persistent retries and dead letters, cooperative cancellation, database-driven Beat schedules, overlap/misfire policies, shared rate limiting, worker/queue monitoring, failure recovery, and the complete Compose topology.
 
-## Phase 4 — local AI extraction (implemented, local embeddings pending)
+## Phase 4 — local AI extraction (implemented and verified)
 
-Implemented optional Ollama schema and selector proposals, evidence-grounded AI and hybrid extraction, bounded LangGraph execution, durable AI operations, offline Sentence Transformers embeddings, and advisory pgvector similarity. Live Qwen generation passed. Actual MiniLM inference, vector persistence from the model, and similarity search require the offline weights and optional dependencies. See the [local AI setup](docs/development/local-ai-setup.md).
+Implemented optional Ollama schema and selector proposals, evidence-grounded AI and hybrid extraction, bounded LangGraph execution, durable AI operations, offline Sentence Transformers embeddings, and advisory pgvector similarity. Live Qwen generation passed. The Phase 8 follow-up verified real offline MiniLM inference, vector persistence and similarity search. [Measured MiniLM results](docs/benchmarks/phase-4.md#real-offline-minilm-on-december-4-2026)
 
 ## Phase 5 — selector recovery (implemented)
 
@@ -73,7 +73,7 @@ The backend, frontend, and isolated Compose checks passed. Live MiniLM verificat
 3. Compare complete historical observations, persist bounded outputs, and record in-app and optional encrypted-channel deliveries. Verify guarded outbound requests and ambiguous delivery accounting.
 4. Build the React Flow editor, execution graph, monitoring and notification views. Verify authenticated workflows through the browser and capture actual screens.
 
-The full backend and workflow integration suites passed, and all five browser scenarios passed against the isolated Docker stack. The migration round trip preserved Phase 6 data. Optional MiniLM verification remains deferred until the local runtime and pinned weights are available. See the [verification log](PROGRESS.md#phase-7-verification).
+The full backend and workflow integration suites passed, and all five browser scenarios passed against the isolated Docker stack. The migration round trip preserved Phase 6 data. Optional MiniLM verification was completed in the Phase 8 follow-up. [Phase 7 verification](PROGRESS.md#phase-7-verification)
 
 ## Phase 8 — production and portfolio readiness (release candidate)
 
